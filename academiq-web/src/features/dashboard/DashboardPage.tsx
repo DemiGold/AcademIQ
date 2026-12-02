@@ -1,4 +1,5 @@
-import { BookOpen, Sparkles, Trophy } from "lucide-react";
+import { useState } from "react";
+import { BookOpen, Sparkles, Lock, CalendarClock } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
 import { useCourses } from "../../hooks/useCourses";
 import { isPremium } from "../../lib/utils";
@@ -14,6 +15,13 @@ export default function DashboardPage() {
   const { data: courses, isLoading, error } = useCourses();
 
   const premium = isPremium(profile);
+  const [now] = useState(() => Date.now());
+  const daysLeft = profile?.premium_expires_at
+    ? Math.max(
+        0,
+        Math.ceil((new Date(profile.premium_expires_at).getTime() - now) / 86_400_000)
+      )
+    : 0;
   const name = profile?.full_name?.split(" ")[0] ?? "there";
 
   const totalAvailable =
@@ -64,18 +72,27 @@ export default function DashboardPage() {
               value={totalAvailable}
               tone="success"
             />
-            <StatCard
-              icon={Trophy}
-              label="Locked"
-              value={totalLocked}
-              tone={totalLocked > 0 ? "warning" : "muted"}
-            />
+            {premium ? (
+              <StatCard
+                icon={CalendarClock}
+                label="Days left"
+                value={daysLeft}
+                tone="brand"
+              />
+            ) : (
+              <StatCard
+                icon={Lock}
+                label="Locked"
+                value={totalLocked}
+                tone={totalLocked > 0 ? "warning" : "muted"}
+              />
+            )}
           </>
         )}
       </div>
 
-      {/* Premium card (handles free, expired, and active states) */}
-      {profile && <PremiumBanner />}
+      {/* Premium: compact row for free/expired so courses stay above the fold */}
+      {profile && !premium && <PremiumBanner compact />}
 
       {/* Courses */}
       <div>
@@ -148,7 +165,7 @@ function StatCard({
       <div className="text-lg sm:text-xl font-bold text-text-primary leading-tight">
         {value}
       </div>
-      <div className="text-[10px] sm:text-xs font-semibold text-text-muted uppercase tracking-wide mt-0.5">
+      <div className="text-xs font-semibold text-text-muted mt-0.5">
         {label}
       </div>
     </div>

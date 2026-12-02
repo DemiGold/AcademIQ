@@ -1,19 +1,56 @@
-import { useState, useMemo, useEffect } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Loader2, Play, ChevronRight, Crown } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Crown,
+  FileQuestion,
+  Loader2,
+  Play,
+  X,
+} from "lucide-react";
 import { useCourses } from "../../hooks/useCourses";
 import { useQuestions } from "../../hooks/useQuestions";
 import { fetchTopics } from "../../services/topicService";
 import { useQuizStore } from "../../stores/quizStore";
 import { useAuthStore } from "../../stores/authStore";
-import { isPremium, shuffle } from "../../lib/utils";
+import { classNames, isPremium, shuffle } from "../../lib/utils";
+import type { Topic } from "../../lib/types";
 import Button from "../../components/ui/Button";
 import MarkdownNotes from "../../components/ui/MarkdownNotes";
+
+const READ_KEY = "academiq-read-chapters";
+
+function loadRead(): Set<string> {
+  try {
+    const raw = localStorage.getItem(READ_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveRead(set: Set<string>) {
+  try {
+    localStorage.setItem(READ_KEY, JSON.stringify([...set]));
+  } catch {
+    // storage unavailable: progress just isn't remembered
+  }
+}
+
+function readingMinutes(text: string | null): number {
+  if (!text) return 0;
+  return Math.max(1, Math.round(text.split(/\s+/).length / 200));
+}
 
 export default function StudyPage() {
   const { code } = useParams<{ code: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const startQuiz = useQuizStore((s) => s.startQuiz);
 
   const profile = useAuthStore((s) => s.profile);
@@ -28,35 +65,65 @@ export default function StudyPage() {
     enabled: !!course?.id,
   });
 
-  const [selectedTopicId, setSelectedTopicId] = useState<string>("");
+  const [readSet, setReadSet] = useState<Set<string>>(() => loadRead());
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  // Auto-select first topic when loaded
+  // The selected chapter lives in the URL (?topic=) so results can link back.
+  const paramTopic = searchParams.get("topic");
+  const selectedTopicId =
+    topics?.find((t) => t.id === paramTopic)?.id ?? topics?.[0]?.id ?? "";
+  const selectedIndex = topics?.findIndex((t) => t.id === selectedTopicId) ?? -1;
+  const selectedTopic = selectedIndex >= 0 ? topics![selectedIndex] : undefined;
+  const prevTopic = selectedIndex > 0 ? topics![selectedIndex - 1] : null;
+  const nextTopic =
+    topics && selectedIndex >= 0 && selectedIndex < topics.length - 1
+      ? topics[selectedIndex + 1]
+      : null;
+
+  const selectTopic = (id: string) => {
+    setSearchParams({ topic: id }, { replace: true });
+    setSheetOpen(false);
+  };
+
+  // New chapter → start reading from the top.
   useEffect(() => {
-    if (topics && topics.length > 0 && !selectedTopicId) {
-      setSelectedTopicId(topics[0].id);
-    }
-  }, [topics, selectedTopicId]);
+    window.scrollTo({ top: 0 });
+  }, [selectedTopicId]);
 
-  const selectedTopic = topics?.find((t) => t.id === selectedTopicId);
+  // Mark a chapter as read once the reader reaches its end.
+  useEffect(() => {
+    const el = endRef.current;
+    if (!el || !selectedTopic?.summary) return;
+    const id = selectedTopic.id;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setReadSet((prev) => {
+            if (prev.has(id)) return prev;
+            const next = new Set(prev);
+            next.add(id);
+            saveRead(next);
+            return next;
+          });
+        }
+      },
+      { threshold: 0 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [selectedTopic]);
 
-  // Fetch questions for this specific topic to know how many are available for the quiz
   const { data: questions, isLoading: loadingQuestions } = useQuestions(
     course?.id,
     selectedTopicId || null
   );
-
   const availableQuestions = questions?.length ?? 0;
+  const quizCount = Math.min(10, availableQuestions);
 
   const handleStartQuiz = () => {
     if (!course || !questions || questions.length === 0 || !selectedTopic) return;
-
-    // Default to 10 questions, or all available if less than 10
-    const count = Math.min(10, questions.length);
-    const selected = shuffle(questions).slice(0, count);
-
-    // 1 min per question
-    const duration = Math.max(60, selected.length * 60);
-
+    const selected = shuffle(questions).slice(0, quizCount);
     startQuiz({
       courseId: course.id,
       courseCode: course.code,
@@ -65,9 +132,8 @@ export default function StudyPage() {
       topicName: selectedTopic.name,
       questions: selected,
       startedAt: Date.now(),
-      durationSeconds: duration,
+      durationSeconds: Math.max(60, selected.length * 60),
     });
-
     navigate(`/quiz/${course.code}`);
   };
 
@@ -82,8 +148,10 @@ export default function StudyPage() {
   if (!course) {
     return (
       <div className="text-center py-12">
-        <h2 className="text-lg font-bold text-text-primary mb-2">Course not found</h2>
-        <Link to="/courses"><Button variant="secondary">Back to Courses</Button></Link>
+        <h2 className="text-lg font-bold text-text-primary mb-4">Course not found</h2>
+        <Link to="/courses">
+          <Button variant="secondary">Back to courses</Button>
+        </Link>
       </div>
     );
   }
@@ -91,155 +159,350 @@ export default function StudyPage() {
   // PREMIUM GATE
   if (!premium) {
     return (
-      <div className="max-w-md mx-auto text-center py-16 px-4">
-        <div className="w-16 h-16 rounded-full bg-brand-warning/10 flex items-center justify-center mx-auto mb-5">
-          <Crown size={28} className="text-brand-warning" />
-        </div>
-        <h2 className="text-2xl font-bold text-text-primary mb-3">Premium Feature</h2>
-        <p className="text-sm text-text-secondary mb-6 leading-relaxed">
-          Study Mode (chapter summaries and targeted quizzes) is exclusive to premium students. Unlock all questions and study notes by redeeming a token on your dashboard.
-        </p>
-        <Link to="/dashboard">
-          <Button size="lg" fullWidth>
-            Go to Dashboard
-          </Button>
+      <div className="max-w-md mx-auto py-10">
+        <Link
+          to={`/courses/${course.code}`}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-text-primary transition mb-6"
+        >
+          <ArrowLeft size={16} /> {course.code}
         </Link>
+        <div className="rounded-2xl border border-bg-border bg-gradient-to-br from-brand-primary/10 via-bg-secondary to-bg-secondary p-6 sm:p-8 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-brand-primary/10 flex items-center justify-center mx-auto mb-4">
+            <Crown size={26} className="text-brand-primary" />
+          </div>
+          <h2 className="text-xl font-bold text-text-primary mb-2">Study Mode is premium</h2>
+          <p className="text-base text-text-secondary leading-relaxed mb-6">
+            Read clear chapter summaries for {course.code}, then take a short quiz on
+            each chapter to lock it in.
+          </p>
+          <ul className="text-left text-sm text-text-body space-y-2.5 mb-6 max-w-xs mx-auto">
+            {[
+              "Chapter-by-chapter notes with formulas",
+              "10-question quiz after every chapter",
+              "Every question in every course unlocked",
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <Check size={16} className="text-brand-success shrink-0 mt-0.5" />
+                {item}
+              </li>
+            ))}
+          </ul>
+          <Link to="/dashboard">
+            <Button size="lg" fullWidth>
+              Unlock premium
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
 
+  const total = topics?.length ?? 0;
+  const readCount = topics?.filter((t) => readSet.has(t.id)).length ?? 0;
+  const minutes = readingMinutes(selectedTopic?.summary ?? null);
+
   return (
-    <div className="space-y-5">
-      <Link
-        to={`/courses/${course.code}`}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-text-primary transition"
-      >
-        <ArrowLeft size={16} /> Back to {course.code}
-      </Link>
-
-      <div className="flex items-center gap-3 mb-6">
-        <div className="w-12 h-12 rounded-xl bg-brand-primary/10 flex items-center justify-center shrink-0">
-          <BookOpen size={22} className="text-brand-primary" />
-        </div>
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-text-primary">
-            {course.code} Study Mode
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">
-            Read the summary notes, then test your knowledge.
-          </p>
-        </div>
-      </div>
-
-      {/* Mobile-only sticky chapter switcher.
-          Bleeds to the container edges so it reads as a bar under the header. */}
-      <div className="md:hidden sticky top-14 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-bg-primary/95 backdrop-blur-md border-b border-bg-border">
-        <label className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
-          Chapter
-        </label>
-        <select
-          value={selectedTopicId}
-          onChange={(e) => setSelectedTopicId(e.target.value)}
-          className="w-full px-3 py-2.5 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-sm font-semibold focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
+    <div>
+      {/* Header */}
+      <div className="mb-5">
+        <Link
+          to={`/courses/${course.code}`}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-text-primary transition mb-3"
         >
-          {topics?.map((t, i) => (
-            <option key={t.id} value={t.id}>
-              {i + 1}. {t.name}
-              {!t.summary ? " (no notes)" : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* LEFT: Sidebar with Topics — desktop only */}
-        <div className="hidden md:block md:col-span-1 space-y-2">
-          <h2 className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">
-            Chapters
-          </h2>
-          {topics?.map((t, index) => {
-            const isActive = selectedTopicId === t.id;
-            const hasSummary = !!t.summary;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setSelectedTopicId(t.id)}
-                className={`w-full text-left flex items-center justify-between px-4 py-3 rounded-xl border transition ${
-                  isActive
-                    ? "bg-brand-primary text-white border-brand-primary shadow-md"
-                    : "bg-bg-secondary border-bg-border text-text-primary hover:border-brand-primary/40"
-                }`}
-              >
-                <div className="flex items-center gap-3 truncate">
-                  <span
-                    className={`text-xs font-bold ${
-                      isActive ? "text-white/60" : "text-text-muted"
-                    }`}
-                  >
-                    {index + 1}.
-                  </span>
-                  <span className="text-sm font-semibold truncate">{t.name}</span>
-                </div>
-                {!hasSummary && !isActive && (
-                  <span className="text-[10px] text-text-muted italic">No notes</span>
-                )}
-                {isActive && <ChevronRight size={16} className="text-white/60 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* RIGHT: Summary Content */}
-        <div className="md:col-span-2">
-          {selectedTopic ? (
-            <div className="bg-bg-secondary rounded-2xl border border-bg-border p-5 sm:p-8 space-y-6">
-              <div>
-                <h2 className="text-xl font-bold text-text-primary mb-4">
-                  {selectedTopic.name}
-                </h2>
-
-                {selectedTopic.summary ? (
-                  <MarkdownNotes content={selectedTopic.summary} />
-                ) : (
-                  <div className="bg-bg-tertiary rounded-xl p-6 text-center border border-bg-border border-dashed">
-                    <p className="text-sm text-text-muted">
-                      The admin hasn't added summary notes for this chapter yet.
-                    </p>
-                  </div>
-                )}
+          <ArrowLeft size={16} /> {course.code}
+        </Link>
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold text-text-primary">Study Mode</h1>
+            <p className="text-sm text-text-secondary mt-1 truncate">{course.name}</p>
+          </div>
+          {total > 0 && (
+            <div className="text-right shrink-0">
+              <div className="text-sm font-semibold text-text-primary tabular-nums">
+                {readCount}/{total}
               </div>
-
-              <div className="pt-6 border-t border-bg-border flex flex-col items-center">
-                <p className="text-sm text-text-secondary mb-4 text-center">
-                  Ready to test your understanding of{" "}
-                  <strong className="text-text-primary">{selectedTopic.name}</strong>?
-                </p>
-                <Button
-                  size="lg"
-                  onClick={handleStartQuiz}
-                  disabled={loadingQuestions || availableQuestions === 0}
-                  className="w-full sm:w-auto min-w-[240px]"
-                >
-                  {loadingQuestions ? (
-                    <Loader2 size={18} className="animate-spin" />
-                  ) : (
-                    <Play size={18} />
-                  )}
-                  {availableQuestions > 0
-                    ? `Take Quiz (${Math.min(10, availableQuestions)} questions)`
-                    : "No questions available"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-bg-secondary rounded-2xl border border-bg-border p-8 text-center">
-              <p className="text-sm text-text-muted">
-                Select a chapter to begin studying.
-              </p>
+              <div className="text-xs text-text-muted">chapters read</div>
             </div>
           )}
         </div>
+        {total > 0 && (
+          <div className="h-1.5 rounded-full bg-bg-tertiary overflow-hidden mt-3">
+            <div
+              className="h-full bg-brand-primary transition-all duration-500"
+              style={{ width: `${(readCount / total) * 100}%` }}
+            />
+          </div>
+        )}
       </div>
+
+      {total === 0 ? (
+        <div className="rounded-2xl border border-dashed border-bg-border bg-bg-secondary p-10 text-center">
+          <BookOpen size={24} className="text-text-muted mx-auto mb-3" />
+          <p className="text-base text-text-secondary">
+            No chapters have been added to this course yet.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Mobile chapter bar */}
+          <div
+            className="lg:hidden sticky z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 bg-bg-primary/95 backdrop-blur-md border-b border-bg-border top-[calc(56px_+_env(safe-area-inset-top,0px))] sm:top-[calc(64px_+_env(safe-area-inset-top,0px))]"
+          >
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl border border-bg-border bg-bg-secondary text-left"
+            >
+              <span className="shrink-0 w-7 h-7 rounded-full bg-brand-primary/10 text-brand-primary text-sm font-bold flex items-center justify-center tabular-nums">
+                {selectedIndex + 1}
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-xs text-text-muted">
+                  Chapter {selectedIndex + 1} of {total}
+                </span>
+                <span className="block text-sm font-semibold text-text-primary truncate">
+                  {selectedTopic?.name}
+                </span>
+              </span>
+              <ChevronDown size={18} className="text-text-muted shrink-0" />
+            </button>
+          </div>
+
+          <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 mt-4 lg:mt-0">
+            {/* Desktop chapter list */}
+            <aside className="hidden lg:block">
+              <div className="sticky top-24">
+                <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">
+                  Chapters
+                </h2>
+                <ChapterList
+                  topics={topics!}
+                  selectedId={selectedTopicId}
+                  readSet={readSet}
+                  onSelect={selectTopic}
+                />
+              </div>
+            </aside>
+
+            {/* Reading column */}
+            <article className="min-w-0">
+              <div className="-mx-4 sm:mx-0 bg-bg-secondary sm:rounded-2xl border-y sm:border border-bg-border px-5 sm:px-10 py-7 sm:py-10">
+                <div className="max-w-[680px] mx-auto">
+                  <div className="text-sm font-semibold text-brand-primary mb-2">
+                    Chapter {selectedIndex + 1}
+                  </div>
+                  <h2 className="text-2xl sm:text-[30px] sm:leading-[38px] font-bold text-text-primary tracking-tight">
+                    {selectedTopic?.name}
+                  </h2>
+                  <div className="flex items-center gap-3 mt-3 text-sm text-text-muted">
+                    {minutes > 0 && <span>{minutes} min read</span>}
+                    {minutes > 0 && availableQuestions > 0 && <span>·</span>}
+                    {availableQuestions > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleStartQuiz}
+                        className="inline-flex items-center gap-1 font-semibold text-brand-primary hover:underline"
+                      >
+                        <FileQuestion size={14} /> Skip to quiz
+                      </button>
+                    )}
+                  </div>
+
+                  <hr className="my-7 border-bg-border" />
+
+                  {selectedTopic?.summary ? (
+                    <MarkdownNotes content={selectedTopic.summary} />
+                  ) : (
+                    <div className="rounded-xl bg-bg-tertiary p-6 text-center">
+                      <p className="text-base text-text-secondary">
+                        Notes for this chapter are coming soon. You can still take the quiz.
+                      </p>
+                    </div>
+                  )}
+
+                  <div ref={endRef} />
+
+                  {/* End of chapter */}
+                  <div className="mt-10 rounded-2xl bg-bg-tertiary p-5 sm:p-6 text-center">
+                    <div className="text-base font-semibold text-text-primary">
+                      Finished reading?
+                    </div>
+                    <p className="text-sm text-text-secondary mt-1 mb-4">
+                      Test yourself on {selectedTopic?.name}.
+                    </p>
+                    <Button
+                      size="lg"
+                      onClick={handleStartQuiz}
+                      disabled={loadingQuestions || availableQuestions === 0}
+                      className="w-full sm:w-auto sm:min-w-[240px]"
+                    >
+                      {loadingQuestions ? (
+                        <Loader2 size={18} className="animate-spin" />
+                      ) : (
+                        <Play size={18} />
+                      )}
+                      {availableQuestions > 0
+                        ? `Take quiz · ${quizCount} questions`
+                        : "No questions yet"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Prev / next chapter */}
+              <div className="grid grid-cols-2 gap-3 mt-4">
+                {prevTopic ? (
+                  <ChapterLink
+                    direction="prev"
+                    topic={prevTopic}
+                    onClick={() => selectTopic(prevTopic.id)}
+                  />
+                ) : (
+                  <div />
+                )}
+                {nextTopic && (
+                  <ChapterLink
+                    direction="next"
+                    topic={nextTopic}
+                    onClick={() => selectTopic(nextTopic.id)}
+                  />
+                )}
+              </div>
+            </article>
+          </div>
+        </>
+      )}
+
+      {/* Mobile chapter sheet */}
+      {sheetOpen && topics && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end"
+          onClick={() => setSheetOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chapters"
+            className="animate-sheet-up w-full bg-bg-secondary rounded-t-3xl border-t border-bg-border max-h-[80dvh] flex flex-col"
+            style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 pt-5 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-text-primary">Chapters</h3>
+                <p className="text-sm text-text-secondary">
+                  {readCount} of {total} read
+                </p>
+              </div>
+              <button
+                onClick={() => setSheetOpen(false)}
+                className="w-10 h-10 rounded-lg hover:bg-bg-tertiary text-text-muted flex items-center justify-center"
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="overflow-y-auto px-4 pb-2">
+              <ChapterList
+                topics={topics}
+                selectedId={selectedTopicId}
+                readSet={readSet}
+                onSelect={selectTopic}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function ChapterList({
+  topics,
+  selectedId,
+  readSet,
+  onSelect,
+}: {
+  topics: Topic[];
+  selectedId: string;
+  readSet: Set<string>;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      {topics.map((t, i) => {
+        const active = t.id === selectedId;
+        const read = readSet.has(t.id);
+        return (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onSelect(t.id)}
+            aria-current={active ? "true" : undefined}
+            className={classNames(
+              "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition min-h-[48px]",
+              active
+                ? "bg-brand-primary/10 text-brand-primary"
+                : "text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
+            )}
+          >
+            <span
+              className={classNames(
+                "shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums",
+                active
+                  ? "bg-brand-primary text-white"
+                  : read
+                  ? "bg-brand-success/15 text-brand-success"
+                  : "bg-bg-tertiary text-text-muted"
+              )}
+            >
+              {read && !active ? <Check size={14} /> : i + 1}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold line-clamp-2">{t.name}</span>
+              {!t.summary && (
+                <span className="block text-xs text-text-muted mt-0.5">Notes coming soon</span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChapterLink({
+  direction,
+  topic,
+  onClick,
+}: {
+  direction: "prev" | "next";
+  topic: Topic;
+  onClick: () => void;
+}) {
+  const next = direction === "next";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={classNames(
+        "rounded-xl border border-bg-border bg-bg-secondary px-4 py-3 hover:border-brand-primary/40 transition min-w-0",
+        next ? "text-right col-start-2" : "text-left"
+      )}
+    >
+      <span
+        className={classNames(
+          "flex items-center gap-1 text-xs font-semibold text-text-muted",
+          next && "justify-end"
+        )}
+      >
+        {!next && <ArrowLeft size={14} />}
+        {next ? "Next chapter" : "Previous"}
+        {next && <ArrowRight size={14} />}
+      </span>
+      <span className="block text-sm font-semibold text-text-primary mt-1 truncate">
+        {topic.name}
+      </span>
+    </button>
   );
 }

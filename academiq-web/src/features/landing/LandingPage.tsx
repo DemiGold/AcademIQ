@@ -8,6 +8,7 @@ import {
   BookOpen,
   ArrowRight,
   MessageCircle,
+  FileText,
 } from "lucide-react";
 import Button from "../../components/ui/Button";
 import {
@@ -82,9 +83,9 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             <FeatureCard
-              icon={BookOpen}
+              icon={FileText}
               title="Real past questions"
               description="Curated UNILAG past questions, organized by course and topic. No filler, no fluff."
               tone="brand"
@@ -100,6 +101,12 @@ export default function LandingPage() {
               title="Detailed explanations"
               description="Every question comes with a clear explanation, so you learn while you practice."
               tone="warning"
+            />
+            <FeatureCard
+              icon={BookOpen}
+              title="Study Mode"
+              description="Read chapter summaries with clean formulas, then take a quick quiz on each chapter."
+              tone="brand"
             />
           </div>
         </div>

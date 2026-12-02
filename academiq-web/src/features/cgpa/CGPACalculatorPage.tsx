@@ -125,7 +125,7 @@ export default function CGPACalculatorPage() {
       </div>
 
       <div className="rounded-2xl border border-bg-border bg-gradient-to-br from-brand-primary/10 via-bg-secondary to-bg-secondary p-6 sm:p-8 text-center">
-        <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest">
+        <div className="text-xs font-bold text-text-muted uppercase tracking-widest">
           Cumulative GPA
         </div>
         <div className="text-5xl sm:text-6xl font-black text-text-primary leading-none mt-2">
@@ -159,7 +159,7 @@ export default function CGPACalculatorPage() {
 
         <div className="flex items-center justify-center gap-8 mt-6 pt-5 border-t border-bg-border">
           <div>
-            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider">
+            <div className="text-xs font-bold text-text-muted uppercase tracking-wider">
               Total Units
             </div>
             <div className="text-lg font-bold text-text-primary mt-0.5">
@@ -167,7 +167,7 @@ export default function CGPACalculatorPage() {
             </div>
           </div>
           <div>
-            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider">
+            <div className="text-xs font-bold text-text-muted uppercase tracking-wider">
               Total Points
             </div>
             <div className="text-lg font-bold text-text-primary mt-0.5">
@@ -175,7 +175,7 @@ export default function CGPACalculatorPage() {
             </div>
           </div>
           <div>
-            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider">
+            <div className="text-xs font-bold text-text-muted uppercase tracking-wider">
               Courses
             </div>
             <div className="text-lg font-bold text-text-primary mt-0.5">
@@ -233,11 +233,11 @@ export default function CGPACalculatorPage() {
                     updateCourse(course.id, "code", e.target.value.toUpperCase())
                   }
                   placeholder="Course code (e.g. MTH101)"
-                  className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary placeholder:text-text-muted text-sm font-semibold uppercase focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary placeholder:text-text-muted text-base font-semibold uppercase focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
                 />
                 <button
                   onClick={() => removeCourse(course.id)}
-                  className="p-2 rounded-lg text-text-muted hover:text-brand-danger hover:bg-brand-danger/10 transition shrink-0"
+                  className="w-10 h-10 flex items-center justify-center rounded-lg text-text-muted hover:text-brand-danger hover:bg-brand-danger/10 transition shrink-0"
                   aria-label="Remove course"
                 >
                   <Trash2 size={16} />
@@ -246,7 +246,7 @@ export default function CGPACalculatorPage() {
 
               <div className="flex items-center gap-2 pl-10">
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                  <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1">
                     Units
                   </label>
                   <input
@@ -262,12 +262,12 @@ export default function CGPACalculatorPage() {
                         Math.max(0, parseInt(e.target.value) || 0)
                       )
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-sm font-semibold focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
+                    className="w-full px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-base font-semibold focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
                   />
                 </div>
 
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                  <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1">
                     Grade
                   </label>
                   <select
@@ -275,7 +275,7 @@ export default function CGPACalculatorPage() {
                     onChange={(e) =>
                       updateCourse(course.id, "grade", e.target.value as Grade)
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-sm font-semibold focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
+                    className="w-full px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-base font-semibold focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
                   >
                     {GRADE_OPTIONS.map((g) => (
                       <option key={g} value={g}>
@@ -286,7 +286,7 @@ export default function CGPACalculatorPage() {
                 </div>
 
                 <div className="w-20">
-                  <div className="block text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                  <div className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-1">
                     Points
                   </div>
                   <div className="px-3 py-2 rounded-lg bg-bg-tertiary text-text-primary text-sm font-bold text-center">

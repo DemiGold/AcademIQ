@@ -136,7 +136,7 @@ function StepIndicator({ current }: { current: number }) {
               </div>
               <span
                 className={classNames(
-                  "text-[11px] font-semibold",
+                  "text-xs font-semibold",
                   isActive || isDone ? "text-text-primary" : "text-text-muted"
                 )}
               >

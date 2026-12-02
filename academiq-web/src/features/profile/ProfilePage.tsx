@@ -129,12 +129,12 @@ export default function ProfilePage() {
                 {studentId ?? "-"}
               </span>
               {isMatric && (
-                <span className="shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-success/10 text-brand-success">
+                <span className="shrink-0 text-xs font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-success/10 text-brand-success">
                   Matric
                 </span>
               )}
               {isJamb && (
-                <span className="shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700">
+                <span className="shrink-0 text-xs font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-warning/10 text-brand-warning">
                   JAMB
                 </span>
               )}
@@ -162,7 +162,7 @@ export default function ProfilePage() {
                   }
                   placeholder="Enter 9-digit Matric No."
                   inputMode="numeric"
-                  className="flex-1 px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-sm font-mono focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-bg-border bg-bg-secondary text-text-primary text-base font-mono focus:outline-none focus:ring-2 focus:border-brand-primary focus:ring-brand-primary/20"
                 />
                 <Button
                   size="sm"
@@ -173,7 +173,7 @@ export default function ProfilePage() {
                   Save
                 </Button>
               </div>
-              <p className="text-[11px] text-text-muted mt-2">
+              <p className="text-xs text-text-muted mt-2">
                 This can only be done once. After saving, your Matric No. is locked.
               </p>
               {idFeedback && (
@@ -242,7 +242,7 @@ function Row({
     <div className="flex items-center gap-3 text-sm">
       <Icon size={16} className="text-text-muted shrink-0" />
       <span className="text-text-muted">{label}</span>
-      <span className="ml-auto text-text-primary font-semibold text-right truncate max-w-[55%]">
+      <span className="ml-auto text-text-primary font-semibold text-right break-words max-w-[60%]">
         {value}
       </span>
     </div>

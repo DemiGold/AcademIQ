@@ -1,19 +1,21 @@
 import { useMemo, useState } from "react";
-import { useLocation, useNavigate, Navigate } from "react-router-dom";
+import { useLocation, useNavigate, Navigate, Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
-  Home,
-  Eye,
-  EyeOff,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
   Check,
-  CheckCircle2,
-  XCircle,
-  MinusCircle,
-  Clock,
+  ChevronDown,
+  RotateCcw,
+  Award,
 } from "lucide-react";
 import type { Question } from "../../lib/types";
 import { useQuizStore } from "../../stores/quizStore";
+import { useAuthStore } from "../../stores/authStore";
+import { fetchTopics } from "../../services/topicService";
+import { classNames, isPremium, shuffle } from "../../lib/utils";
 import Button from "../../components/ui/Button";
-import ResultGradeCircle from "./components/ResultGradeCircle";
 import ReviewCard from "./components/ReviewCard";
 
 interface LocationState {
@@ -22,13 +24,22 @@ interface LocationState {
   answers?: Record<string, number>;
 }
 
-function gradeFor(pct: number): { grade: string; message: string } {
-  if (pct >= 70) return { grade: "A", message: "Excellent work!" };
-  if (pct >= 60) return { grade: "B", message: "Good job!" };
-  if (pct >= 50) return { grade: "C", message: "Fair. Keep practicing." };
-  if (pct >= 45) return { grade: "D", message: "You passed. Room to improve." };
-  return { grade: "F", message: "Don't give up — practice more." };
+type Tone = "success" | "brand" | "warning" | "danger";
+
+function gradeFor(pct: number): { grade: string; message: string; tone: Tone } {
+  if (pct >= 70) return { grade: "A", message: "Excellent work", tone: "success" };
+  if (pct >= 60) return { grade: "B", message: "Good job", tone: "brand" };
+  if (pct >= 50) return { grade: "C", message: "Fair, keep practicing", tone: "warning" };
+  if (pct >= 45) return { grade: "D", message: "You passed, room to improve", tone: "warning" };
+  return { grade: "F", message: "Don't give up, try again", tone: "danger" };
 }
+
+const TONE_STYLES: Record<Tone, string> = {
+  success: "bg-brand-success/10 text-brand-success border-brand-success/30",
+  brand: "bg-brand-primary/10 text-brand-primary border-brand-primary/30",
+  warning: "bg-brand-warning/10 text-brand-warning border-brand-warning/30",
+  danger: "bg-brand-danger/10 text-brand-danger border-brand-danger/30",
+};
 
 function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -38,202 +49,290 @@ function formatDuration(seconds: number): string {
   return `${m}m ${s}s`;
 }
 
+type Filter = "all" | "incorrect" | "correct";
+
 export default function ResultPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state ?? {}) as LocationState;
 
+  const courseId = useQuizStore((s) => s.courseId);
   const courseCode = useQuizStore((s) => s.courseCode);
   const courseName = useQuizStore((s) => s.courseName);
+  const topicId = useQuizStore((s) => s.topicId);
   const topicName = useQuizStore((s) => s.topicName);
   const durationSeconds = useQuizStore((s) => s.durationSeconds);
   const timeLeft = useQuizStore((s) => s.timeLeft);
+  const startQuiz = useQuizStore((s) => s.startQuiz);
+  const profile = useAuthStore((s) => s.profile);
+  const premium = isPremium(profile);
 
   const [showReview, setShowReview] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
 
   const questions = state.questions;
   const answers = state.answers;
   const attemptId = state.attemptId;
 
+  const stats = useMemo(() => {
+    let correct = 0;
+    let wrong = 0;
+    let unanswered = 0;
+    for (const q of questions ?? []) {
+      const sel = answers?.[q.id];
+      if (sel === undefined) unanswered++;
+      else if (sel === q.correct_index) correct++;
+      else wrong++;
+    }
+    const total = questions?.length ?? 0;
+    const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+    return { correct, wrong, unanswered, total, percentage };
+  }, [questions, answers]);
+
+  // Chapters, so a Study Mode quiz can lead on to the next chapter.
+  const { data: topics } = useQuery({
+    queryKey: ["topics", courseId],
+    queryFn: () => fetchTopics(courseId!),
+    enabled: !!courseId && !!topicId && premium,
+  });
+
   if (!questions || !answers) {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const { correct, wrong, unanswered, percentage } = useMemo(() => {
-    let c = 0;
-    let w = 0;
-    let u = 0;
-    for (const q of questions) {
-      const sel = answers[q.id];
-      if (sel === undefined) u++;
-      else if (sel === q.correct_index) c++;
-      else w++;
-    }
-    const pct =
-      questions.length > 0 ? Math.round((c / questions.length) * 100) : 0;
-    return { correct: c, wrong: w, unanswered: u, percentage: pct };
-  }, [questions, answers]);
-
-  const { grade, message } = gradeFor(percentage);
+  const { correct, wrong, unanswered, total, percentage } = stats;
+  const { grade, message, tone } = gradeFor(percentage);
 
   const timeTaken =
     durationSeconds !== undefined && timeLeft !== undefined
       ? Math.max(0, durationSeconds - timeLeft)
       : null;
 
-  const pctCorrect = Math.round((correct / questions.length) * 100);
-  const pctWrong = Math.round((wrong / questions.length) * 100);
-  const pctUnanswered = Math.max(0, 100 - pctCorrect - pctWrong);
+  const pctCorrect = total ? (correct / total) * 100 : 0;
+  const pctWrong = total ? (wrong / total) * 100 : 0;
+  const pctSkipped = Math.max(0, 100 - pctCorrect - pctWrong);
+
+  const topicIndex = topics?.findIndex((t) => t.id === topicId) ?? -1;
+  const nextTopic =
+    topics && topicIndex >= 0 && topicIndex < topics.length - 1
+      ? topics[topicIndex + 1]
+      : null;
+
+  const handleRetake = () => {
+    if (!courseId || !courseCode || !courseName || !durationSeconds) return;
+    startQuiz({
+      courseId,
+      courseCode,
+      courseName,
+      topicId: topicId ?? null,
+      topicName: topicName ?? null,
+      questions: shuffle(questions),
+      startedAt: Date.now(),
+      durationSeconds,
+    });
+    navigate(`/quiz/${courseCode}`, { replace: true });
+  };
+
+  const filtered = questions
+    .map((q, i) => ({ q, i }))
+    .filter(({ q }) => {
+      const sel = answers[q.id];
+      const isCorrect = sel !== undefined && sel === q.correct_index;
+      if (filter === "correct") return isCorrect;
+      if (filter === "incorrect") return !isCorrect;
+      return true;
+    });
 
   return (
-    <div className="min-h-screen bg-bg-primary">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        {/* Hero */}
-        <div className="rounded-2xl border border-bg-border bg-gradient-to-br from-brand-primary/5 via-bg-secondary to-bg-secondary p-6 sm:p-8">
-          <div className="flex items-start justify-between gap-3 mb-6">
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-text-primary">
-                Quiz Complete
-              </h1>
-              {(courseCode || courseName) && (
-                <p className="text-sm text-text-secondary mt-1 truncate">
-                  {courseCode}
-                  {courseName && ` — ${courseName}`}
-                  {topicName && ` · ${topicName}`}
-                </p>
-              )}
-            </div>
-            {attemptId && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-success/10 text-brand-success text-xs font-semibold shrink-0">
-                <Check size={12} />
-                Saved
-              </span>
+    <div className="min-h-screen bg-bg-primary pt-safe pb-safe">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5 sm:py-10 space-y-5">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Link
+              to={courseCode ? `/courses/${courseCode}` : "/dashboard"}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-text-primary transition mb-3"
+            >
+              <ArrowLeft size={16} /> {courseCode ?? "Back"}
+            </Link>
+            <h1 className="text-xl sm:text-2xl font-bold text-text-primary">
+              Quiz complete
+            </h1>
+            {(courseName || topicName) && (
+              <p className="text-sm text-text-secondary mt-1 line-clamp-2">
+                {topicName ?? courseName}
+              </p>
             )}
           </div>
+          {attemptId && (
+            <span className="mt-9 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-bg-tertiary text-text-secondary text-xs font-semibold shrink-0">
+              <Check size={12} className="text-brand-success" />
+              Saved
+            </span>
+          )}
+        </div>
 
-          <div className="flex flex-col items-center">
-            <ResultGradeCircle percentage={percentage} grade={grade} />
-            <p className="text-sm sm:text-base text-text-secondary mt-5 max-w-md text-center leading-relaxed">
-              {message}
+        {/* Score card: same language as the CGPA calculator */}
+        <div className="rounded-2xl border border-bg-border bg-gradient-to-br from-brand-primary/10 via-bg-secondary to-bg-secondary p-6 sm:p-8 text-center">
+          <div className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+            Your score
+          </div>
+          <div className="text-6xl font-black text-text-primary leading-none mt-3 tabular-nums">
+            {percentage}
+            <span className="text-3xl font-bold text-text-muted">%</span>
+          </div>
+          <div
+            className={classNames(
+              "inline-flex items-center gap-1.5 mt-4 px-4 py-1.5 rounded-full border text-sm font-semibold",
+              TONE_STYLES[tone]
+            )}
+          >
+            <Award size={16} />
+            Grade {grade} · {message}
+          </div>
+
+          {/* Breakdown */}
+          <div className="mt-6 max-w-sm mx-auto">
+            <div className="h-2 rounded-full bg-bg-tertiary overflow-hidden flex">
+              <div className="bg-brand-success h-full" style={{ width: `${pctCorrect}%` }} />
+              <div className="bg-brand-danger/70 h-full" style={{ width: `${pctWrong}%` }} />
+              <div className="bg-text-muted/30 h-full" style={{ width: `${pctSkipped}%` }} />
+            </div>
+            <p className="text-sm text-text-secondary mt-2.5">
+              <strong className="text-text-primary">{correct}</strong> of {total} correct
             </p>
           </div>
-        </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <StatBox icon={CheckCircle2} label="Correct" value={correct} tone="success" />
-          <StatBox icon={XCircle} label="Wrong" value={wrong} tone="danger" />
-          <StatBox icon={MinusCircle} label="Skipped" value={unanswered} tone="warning" />
-          <StatBox
-            icon={Clock}
-            label="Time"
-            value={timeTaken !== null ? formatDuration(timeTaken) : "—"}
-            tone="brand"
-          />
-        </div>
-
-        {/* Breakdown bar */}
-        <div className="rounded-xl border border-bg-border bg-bg-secondary p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-semibold text-text-primary">Breakdown</span>
-            <span className="text-xs text-text-muted">
-              {questions.length} question{questions.length === 1 ? "" : "s"}
-            </span>
-          </div>
-          <div className="h-3 rounded-full bg-bg-tertiary overflow-hidden flex">
-            <div className="bg-brand-success h-full" style={{ width: `${pctCorrect}%` }} />
-            <div className="bg-brand-danger h-full" style={{ width: `${pctWrong}%` }} />
-            <div className="bg-brand-warning h-full" style={{ width: `${pctUnanswered}%` }} />
-          </div>
-          <div className="flex justify-between text-xs text-text-muted mt-2.5">
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-brand-success" />
-              {correct} correct
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-brand-danger" />
-              {wrong} wrong
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-brand-warning" />
-              {unanswered} skipped
-            </span>
+          <div className="grid grid-cols-4 gap-2 mt-6 pt-5 border-t border-bg-border">
+            <Stat label="Correct" value={correct} dot="bg-brand-success" />
+            <Stat label="Wrong" value={wrong} dot="bg-brand-danger/70" />
+            <Stat label="Skipped" value={unanswered} dot="bg-text-muted/40" />
+            <Stat
+              label="Time"
+              value={timeTaken !== null ? formatDuration(timeTaken) : "-"}
+            />
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Button
-            variant="secondary"
-            size="lg"
-            fullWidth
-            onClick={() => navigate("/dashboard")}
-          >
-            <Home size={16} />
-            Dashboard
-          </Button>
-          <Button
-            size="lg"
-            fullWidth
-            onClick={() => setShowReview((v) => !v)}
-          >
-            {showReview ? <EyeOff size={16} /> : <Eye size={16} />}
-            {showReview ? "Hide review" : "Review answers"}
-          </Button>
+        {/* Next steps */}
+        <div className="space-y-2.5">
+          {nextTopic && courseCode && (
+            <Link to={`/courses/${courseCode}/study?topic=${nextTopic.id}`} className="block">
+              <Button size="lg" fullWidth>
+                <span className="truncate min-w-0">Next: {nextTopic.name}</span>
+                <ArrowRight size={16} className="shrink-0" />
+              </Button>
+            </Link>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="secondary" size="lg" onClick={handleRetake}>
+              <RotateCcw size={16} />
+              Retake
+            </Button>
+            {topicId && premium && courseCode ? (
+              <Link to={`/courses/${courseCode}/study?topic=${topicId}`} className="block">
+                <Button variant="secondary" size="lg" fullWidth>
+                  <BookOpen size={16} />
+                  Notes
+                </Button>
+              </Link>
+            ) : (
+              <Button variant="secondary" size="lg" onClick={() => navigate("/dashboard")}>
+                Dashboard
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Review */}
-        {showReview && (
-          <div className="space-y-4 pt-2">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-bold text-text-primary">Detailed review</h2>
-              <span className="text-xs text-text-muted">
-                {questions.length} question{questions.length === 1 ? "" : "s"}
-              </span>
+        <div className="rounded-2xl border border-bg-border bg-bg-secondary">
+          <button
+            type="button"
+            onClick={() => setShowReview((v) => !v)}
+            className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left"
+            aria-expanded={showReview}
+          >
+            <div>
+              <div className="text-base font-semibold text-text-primary">Review answers</div>
+              <div className="text-sm text-text-secondary mt-0.5">
+                See the correct options and explanations
+              </div>
             </div>
+            <ChevronDown
+              size={20}
+              className={classNames(
+                "text-text-muted shrink-0 transition-transform",
+                showReview && "rotate-180"
+              )}
+            />
+          </button>
 
-            {questions.map((q, i) => (
-              <ReviewCard
-                key={q.id}
-                question={q}
-                index={i}
-                selectedIndex={answers[q.id] ?? null}
-              />
-            ))}
-          </div>
-        )}
+          {showReview && (
+            <div className="border-t border-bg-border px-3 sm:px-5 pt-4 pb-5 space-y-4">
+              <div className="flex gap-1 p-1 rounded-xl bg-bg-tertiary">
+                {(
+                  [
+                    ["all", `All ${total}`],
+                    ["incorrect", `To revise ${wrong + unanswered}`],
+                    ["correct", `Correct ${correct}`],
+                  ] as [Filter, string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFilter(key)}
+                    className={classNames(
+                      "flex-1 px-2 py-2 rounded-lg text-sm font-semibold transition min-h-[40px]",
+                      filter === key
+                        ? "bg-bg-secondary text-text-primary shadow-sm"
+                        : "text-text-secondary hover:text-text-primary"
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {filtered.length === 0 ? (
+                <p className="text-sm text-text-secondary text-center py-6">
+                  Nothing here.
+                </p>
+              ) : (
+                filtered.map(({ q, i }) => (
+                  <ReviewCard
+                    key={q.id}
+                    question={q}
+                    index={i}
+                    selectedIndex={answers[q.id] ?? null}
+                  />
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function StatBox({
-  icon: Icon,
+function Stat({
   label,
   value,
-  tone,
+  dot,
 }: {
-  icon: React.ElementType;
   label: string;
   value: number | string;
-  tone: "success" | "danger" | "warning" | "brand";
+  dot?: string;
 }) {
-  const styles = {
-    success: "bg-brand-success/10 border-brand-success/30 text-brand-success",
-    danger: "bg-brand-danger/10 border-brand-danger/30 text-brand-danger",
-    warning: "bg-brand-warning/10 border-brand-warning/30 text-brand-warning",
-    brand: "bg-brand-primary/10 border-brand-primary/30 text-brand-primary",
-  }[tone];
-
   return (
-    <div className={`rounded-xl border p-4 text-center ${styles}`}>
-      <div className="flex items-center justify-center gap-1.5 mb-1">
-        <Icon size={14} />
-        <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider opacity-80">
-          {label}
-        </span>
+    <div className="min-w-0">
+      <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-text-muted">
+        {dot && <span className={`w-2 h-2 rounded-full ${dot}`} />}
+        {label}
       </div>
-      <div className="text-2xl font-black leading-none">{value}</div>
+      <div className="text-lg font-bold text-text-primary mt-1 tabular-nums truncate">
+        {value}
+      </div>
     </div>
   );
 }

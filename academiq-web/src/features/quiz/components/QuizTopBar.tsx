@@ -1,9 +1,9 @@
-import { X } from "lucide-react";
-import { formatTime } from "../../../lib/utils";
+import { X, Clock } from "lucide-react";
+import { formatTime, classNames } from "../../../lib/utils";
 
 interface Props {
   courseCode: string;
-  current: number;
+  answered: number;
   total: number;
   timeLeft: number;
   onExit: () => void;
@@ -13,7 +13,7 @@ interface Props {
 
 export default function QuizTopBar({
   courseCode,
-  current,
+  answered,
   total,
   timeLeft,
   onExit,
@@ -21,47 +21,52 @@ export default function QuizTopBar({
   submitting,
 }: Props) {
   const isWarning = timeLeft < 300; // 5 minutes
+  const isCritical = timeLeft < 60;
 
   return (
-    <div className="sticky top-0 z-20 border-b border-bg-border bg-bg-secondary/95 backdrop-blur-md">
-      <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
-        {/* Exit */}
+    <div className="sticky top-0 z-20 border-b border-bg-border bg-bg-secondary/95 backdrop-blur-md pt-safe">
+      <div className="max-w-3xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
         <button
           onClick={onExit}
-          className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-text-secondary hover:text-brand-danger hover:bg-brand-danger/10 transition"
+          className="flex items-center gap-1.5 h-10 px-3 rounded-lg text-sm font-semibold text-text-secondary hover:text-brand-danger hover:bg-brand-danger/10 transition"
+          aria-label="Exit quiz"
         >
-          <X size={16} />
-          <span className="inline">Exit</span>
+          <X size={18} />
+          <span className="hidden sm:inline">Exit</span>
         </button>
 
-        {/* Timer */}
-        <div
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-full border-2 font-bold text-sm sm:text-base font-mono ${
-            isWarning
-              ? "border-brand-danger text-brand-danger animate-pulse"
-              : "border-brand-primary text-brand-primary"
-          }`}
-        >
-          <span className="text-xs sm:text-sm">{courseCode}</span>
-          <span className="text-text-muted font-normal">·</span>
-          <span>{formatTime(timeLeft)}</span>
+        <div className="flex flex-col items-center min-w-0">
+          <div
+            className={classNames(
+              "flex items-center gap-1.5 text-lg font-bold tabular-nums leading-none",
+              isWarning ? "text-brand-danger" : "text-text-primary",
+              isCritical && "animate-pulse"
+            )}
+            role="timer"
+            aria-label={`Time left ${formatTime(timeLeft)}`}
+          >
+            <Clock size={16} className={isWarning ? "" : "text-text-muted"} />
+            {formatTime(timeLeft)}
+          </div>
+          <div className="text-xs text-text-muted font-medium mt-1 truncate">
+            {courseCode} · {answered}/{total} answered
+          </div>
         </div>
 
-        {/* Submit */}
         <button
           onClick={onSubmit}
           disabled={submitting}
-          className="px-3 py-2 rounded-lg bg-brand-primary text-white text-xs sm:text-sm font-semibold hover:opacity-90 transition disabled:opacity-50"
+          className="h-10 px-4 rounded-lg bg-brand-primary text-white text-sm font-semibold hover:opacity-90 transition disabled:opacity-50"
         >
-          {submitting ? "…" : "Submit"}
+          {submitting ? "Saving…" : "Submit"}
         </button>
       </div>
 
-      {/* Progress bar */}
+      {/* Answered progress */}
       <div className="h-1 bg-bg-tertiary">
         <div
-          className="h-full bg-brand-success transition-all duration-300"
-          style={{ width: `${((current + 1) / total) * 100}%` }}
+          className="h-full bg-brand-primary transition-all duration-300"
+          style={{ width: `${total ? (answered / total) * 100 : 0}%` }}
         />
       </div>
     </div>

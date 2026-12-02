@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Crown,
   AlertTriangle,
+  ChevronRight,
 } from "lucide-react";
 import { redeemToken } from "../../../services/tokenService";
 import { useAuthStore } from "../../../stores/authStore";
@@ -28,7 +29,8 @@ function formatDate(iso: string): string {
   });
 }
 
-export default function PremiumBanner() {
+export default function PremiumBanner({ compact = false }: { compact?: boolean }) {
+  const [expanded, setExpanded] = useState(false);
   const queryClient = useQueryClient();
   const profile = useAuthStore((s) => s.profile);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -87,7 +89,7 @@ export default function PremiumBanner() {
               <h2 className="text-base sm:text-lg font-bold text-text-primary">
                 Premium active
               </h2>
-              <span className="inline-flex items-center text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-brand-success/15 text-brand-success">
+              <span className="inline-flex items-center text-xs font-bold uppercase px-2 py-0.5 rounded-full bg-brand-success/15 text-brand-success">
                 Active
               </span>
             </div>
@@ -120,7 +122,7 @@ export default function PremiumBanner() {
 
             <div className="flex items-center gap-3">
               <div className="flex-1 h-px bg-bg-border" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+              <span className="text-xs font-bold uppercase tracking-wider text-text-muted">
                 Or redeem a code
               </span>
               <div className="flex-1 h-px bg-bg-border" />
@@ -184,6 +186,32 @@ export default function PremiumBanner() {
   const iconBg = hasExpired ? "bg-brand-warning/15" : "bg-brand-primary/15";
   const iconColor = hasExpired ? "text-brand-warning" : "text-brand-primary";
 
+  // Compact: a single tappable row that opens the full card.
+  if (compact && !expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setExpanded(true)}
+        className={`w-full flex items-center gap-3 rounded-2xl border ${cardBorder} bg-gradient-to-br ${gradientFrom} via-bg-secondary to-bg-secondary px-4 py-3.5 text-left hover:border-brand-primary/40 transition`}
+      >
+        <div className={`w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center shrink-0`}>
+          {hasExpired ? (
+            <AlertTriangle size={18} className={iconColor} />
+          ) : (
+            <Crown size={18} className={iconColor} />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-semibold text-text-primary">{headerTitle}</div>
+          <div className="text-sm text-text-secondary truncate">
+            {hasExpired ? "Renew to get full access back" : "Get premium or redeem a code"}
+          </div>
+        </div>
+        <ChevronRight size={18} className="text-text-muted shrink-0" />
+      </button>
+    );
+  }
+
   return (
     <div
       className={`rounded-2xl border ${cardBorder} bg-gradient-to-br ${gradientFrom} via-bg-secondary to-bg-secondary p-5 sm:p-6`}
@@ -220,7 +248,7 @@ export default function PremiumBanner() {
 
       <div className="flex items-center gap-3 my-4">
         <div className="flex-1 h-px bg-bg-border" />
-        <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+        <span className="text-xs font-bold uppercase tracking-wider text-text-muted">
           Already have a code?
         </span>
         <div className="flex-1 h-px bg-bg-border" />
