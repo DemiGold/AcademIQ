@@ -32,7 +32,10 @@ export default function ConfirmDialog({
       onClick={loading ? undefined : onCancel}
     >
       <div
-        className="bg-bg-secondary w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-6 border-t sm:border border-bg-border shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        className="animate-sheet-up bg-bg-secondary w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl px-6 pt-6 border-t sm:border border-bg-border shadow-2xl"
+        style={{ paddingBottom: "max(24px, calc(env(safe-area-inset-bottom) + 16px))" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3 mb-4">

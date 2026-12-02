@@ -51,7 +51,7 @@ export default function StudentLayout() {
 
   return (
     <div className="min-h-screen bg-bg-primary flex flex-col">
-      <header className="sticky top-0 z-30 border-b border-bg-border bg-bg-secondary/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-bg-border bg-bg-secondary/90 backdrop-blur-md pt-safe">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
           <Link to="/dashboard" className="flex items-center gap-2 shrink-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-br from-brand-primary to-brand-secondary flex items-center justify-center shadow-sm">
@@ -113,7 +113,7 @@ export default function StudentLayout() {
               key={to}
               to={to}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-lg text-[11px] font-medium transition ${
+                `flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold transition min-w-[64px] ${
                   isActive ? "text-brand-primary" : "text-text-muted"
                 }`
               }

@@ -12,13 +12,16 @@
   --brand-primary: #1A5276;
   --brand-secondary: #2E86C1;
   --brand-accent: #D97706;
-  --brand-success: #16A34A;
+  /* Text-safe shades (≥4.5:1 on white) */
+  --brand-success: #15803D;
   --brand-danger: #DC2626;
-  --brand-warning: #D97706;
+  --brand-warning: #B45309;
 
   --text-primary: #0F172A;
   --text-secondary: #475569;
-  --text-muted: #94A3B8;
+  --text-muted: #64748B;
+  /* Long-form reading text (study notes) */
+  --text-body: #1E293B;
 }
 
 /* Dark mode */
@@ -28,16 +31,18 @@
   --bg-tertiary: #1A2E4A;
   --bg-border: #1E3A5F;
 
-  --brand-primary: #2E86C1;
-  --brand-secondary: #3498DB;
+  --brand-primary: #3B93D0;
+  --brand-secondary: #5DADE2;
   --brand-accent: #F39C12;
-  --brand-success: #2ECC71;
-  --brand-danger: #E74C3C;
-  --brand-warning: #F1C40F;
+  --brand-success: #34C77B;
+  --brand-danger: #F06A5D;
+  --brand-warning: #F5B942;
 
-  --text-primary: #FFFFFF;
+  /* Soft white: pure #FFF glares on navy during long reading */
+  --text-primary: #E8EEF6;
   --text-secondary: #B0C4DE;
-  --text-muted: #6B7F99;
+  --text-muted: #8497B0;
+  --text-body: #D5DEEA;
 }
 
 * {
@@ -48,7 +53,9 @@
 html, body {
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  font-feature-settings: "cv11", "ss03";
   background-color: var(--bg-primary);
   color: var(--text-primary);
   transition: background-color 200ms ease, color 200ms ease;
@@ -57,6 +64,12 @@ html, body {
 body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
 }
 
 /* iOS Safari 100vh fix */
@@ -81,39 +94,53 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
-/* Prevent zoom on input focus on iOS */
+/* Prevent zoom on input focus on iOS (must beat utility classes like text-sm) */
 @supports (-webkit-touch-callout: none) {
   input, select, textarea {
-    font-size: 16px;
+    font-size: 16px !important;
   }
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0);
+/* Safe areas (notch / home indicator) for the installed PWA */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 /* Hide scrollbar for Chrome, Safari and Opera */
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
 /* Hide scrollbar for IE, Edge and Firefox */
 .scrollbar-hide {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Bottom sheet entrance */
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.animate-sheet-up {
+  animation: sheet-up 180ms ease-out;
 }
 
 /* ============================================================
-   Markdown notes (prose)
+   Study notes (prose). All sizes in px.
    ============================================================ */
 .prose {
-  --tw-prose-body: var(--text-secondary);
+  --tw-prose-body: var(--text-body);
   --tw-prose-headings: var(--text-primary);
   --tw-prose-lead: var(--text-secondary);
   --tw-prose-links: var(--brand-primary);
   --tw-prose-bold: var(--text-primary);
-  --tw-prose-counters: var(--brand-primary);
+  --tw-prose-counters: var(--text-muted);
   --tw-prose-bullets: var(--brand-primary);
   --tw-prose-hr: var(--bg-border);
-  --tw-prose-quotes: var(--text-secondary);
+  --tw-prose-quotes: var(--text-body);
   --tw-prose-quote-borders: var(--brand-primary);
   --tw-prose-captions: var(--text-muted);
   --tw-prose-code: var(--text-primary);
@@ -121,21 +148,97 @@ input[type="number"] {
   --tw-prose-pre-bg: var(--bg-tertiary);
   --tw-prose-th-borders: var(--bg-border);
   --tw-prose-td-borders: var(--bg-border);
+
+  font-size: 18px;
+  line-height: 30px;
+  letter-spacing: -0.003em;
+}
+
+.prose :where(p):not(:where([class~="not-prose"] *)) {
+  margin-top: 0;
+  margin-bottom: 18px;
+  text-wrap: pretty;
+}
+
+.prose :where(h1, h2, h3, h4):not(:where([class~="not-prose"] *)) {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 140px;
+}
+.prose :where(h1):not(:where([class~="not-prose"] *)) {
+  font-size: 28px;
+  line-height: 36px;
+  margin: 36px 0 14px;
+}
+.prose :where(h2):not(:where([class~="not-prose"] *)) {
+  font-size: 23px;
+  line-height: 31px;
+  margin: 36px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bg-border);
+}
+.prose :where(h3):not(:where([class~="not-prose"] *)) {
+  font-size: 19px;
+  line-height: 27px;
+  margin: 28px 0 8px;
+}
+.prose :where(h4):not(:where([class~="not-prose"] *)) {
+  font-size: 17px;
+  line-height: 25px;
+  margin: 22px 0 6px;
+  color: var(--text-secondary);
+}
+.prose > :first-child {
+  margin-top: 0 !important;
+}
+
+.prose :where(strong):not(:where([class~="not-prose"] *)) {
+  font-weight: 650;
+}
+
+/* Lists */
+.prose :where(ul, ol):not(:where([class~="not-prose"] *)) {
+  margin: 0 0 18px;
+  padding-inline-start: 22px;
+}
+.prose :where(li):not(:where([class~="not-prose"] *)) {
+  margin: 6px 0;
+  padding-inline-start: 4px;
+}
+.prose :where(li > p):not(:where([class~="not-prose"] *)) {
+  margin: 0;
+}
+
+/* Blockquote → soft callout */
+.prose :where(blockquote):not(:where([class~="not-prose"] *)) {
+  font-style: normal;
+  font-weight: 400;
+  margin: 22px 0;
+  padding: 12px 16px;
+  border-left-width: 3px;
+  border-radius: 0 12px 12px 0;
+  background-color: color-mix(in srgb, var(--brand-primary) 7%, transparent);
+}
+.prose :where(blockquote p):not(:where([class~="not-prose"] *)) {
+  margin: 0;
+}
+.prose :where(blockquote p:first-of-type)::before,
+.prose :where(blockquote p:last-of-type)::after {
+  content: none;
 }
 
 /* Ensure long URLs / unbroken tokens wrap instead of overflowing */
 .prose :where(p, li, td):not(:where([class~="not-prose"] *)) {
   overflow-wrap: break-word;
-  word-break: break-word;
 }
 
 /* Inline code */
 .prose :where(code):not(:where(pre code)):not(:where([class~="not-prose"] *)) {
   background-color: var(--bg-tertiary);
   color: var(--text-primary);
-  padding: 0.15em 0.4em;
-  border-radius: 0.375rem;
-  font-size: 0.875em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 15px;
   font-weight: 600;
 }
 .prose :where(code):not(:where(pre code))::before,
@@ -146,72 +249,99 @@ input[type="number"] {
 /* Block code */
 .prose :where(pre):not(:where([class~="not-prose"] *)) {
   overflow-x: auto;
-  border-radius: 0.75rem;
-  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 22px;
+  border: 1px solid var(--bg-border);
 }
 
-/* Tables */
+/* Tables: scroll inside their own box on small screens */
 .prose :where(table):not(:where([class~="not-prose"] *)) {
   display: block;
   overflow-x: auto;
+  font-size: 15px;
+  line-height: 22px;
+  margin: 22px 0;
+  border: 1px solid var(--bg-border);
+  border-radius: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.prose :where(thead th):not(:where([class~="not-prose"] *)) {
+  background-color: var(--bg-tertiary);
+  font-weight: 650;
   white-space: nowrap;
 }
-@media (min-width: 640px) {
-  .prose :where(table):not(:where([class~="not-prose"] *)) {
-    display: table;
-    white-space: normal;
-  }
+.prose :where(th, td):not(:where([class~="not-prose"] *)) {
+  padding: 10px 14px !important;
+  vertical-align: top;
+}
+.prose :where(tbody tr:last-child td):not(:where([class~="not-prose"] *)) {
+  border-bottom: 0;
 }
 
 /* Images */
 .prose :where(img):not(:where([class~="not-prose"] *)) {
   max-width: 100%;
   height: auto;
-  border-radius: 0.75rem;
+  border-radius: 12px;
 }
 
-/* ============================================================
-   Mobile tuning for notes
-   ============================================================ */
+.prose :where(hr):not(:where([class~="not-prose"] *)) {
+  margin: 32px 0;
+}
+
+/* Phones: slightly smaller, still comfortable */
 @media (max-width: 640px) {
   .prose {
-    font-size: 1.0625rem;
-    line-height: 1.75;
+    font-size: 17px;
+    line-height: 28px;
   }
-  
   .prose :where(h1):not(:where([class~="not-prose"] *)) {
-    font-size: 1.35em;
-    margin-top: 1.25em;
-    margin-bottom: 0.5em;
+    font-size: 24px;
+    line-height: 31px;
+    margin-top: 30px;
   }
-  
   .prose :where(h2):not(:where([class~="not-prose"] *)) {
-    font-size: 1.2em;
-    margin-top: 1.25em;
-    margin-bottom: 0.5em;
+    font-size: 21px;
+    line-height: 28px;
+    margin-top: 30px;
   }
-  
   .prose :where(h3):not(:where([class~="not-prose"] *)) {
-    font-size: 1.1em;
-    margin-top: 1em;
-    margin-bottom: 0.4em;
+    font-size: 18px;
+    line-height: 26px;
   }
-  
   .prose :where(ul, ol):not(:where([class~="not-prose"] *)) {
-    padding-inline-start: 1.15em;
+    padding-inline-start: 20px;
   }
 }
 
 /* ============================================================
-   KaTeX Math Rendering Fixes
+   KaTeX
    ============================================================ */
-.prose .katex {
-  color: inherit; /* Inherits the current text color so it works in dark mode */
+.katex {
+  color: inherit;
+  font-size: 1.08em;
 }
 
-.prose .katex-display {
-  margin: 1.5em 0;
+.katex-display {
+  margin: 20px 0;
+  padding: 4px 0 8px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 0.5rem;
+}
+.katex-display > .katex {
+  font-size: 1.12em;
+}
+
+/* Smaller-text contexts (quiz options, review, explanations) */
+.math-text .katex-display {
+  margin: 8px 0;
+}
+.math-text p {
+  margin: 0;
+}
+.math-text p + p {
+  margin-top: 8px;
 }

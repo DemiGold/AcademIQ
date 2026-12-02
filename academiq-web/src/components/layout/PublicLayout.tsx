@@ -5,7 +5,7 @@ import ThemeToggle from "../ui/ThemeToggle";
 export default function PublicLayout() {
   return (
     <div className="min-h-screen bg-bg-primary flex flex-col">
-      <header className="w-full border-b border-bg-border bg-bg-secondary/80 backdrop-blur-sm">
+      <header className="w-full border-b border-bg-border bg-bg-secondary/80 backdrop-blur-sm pt-safe">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
           <Link
             to="/"
