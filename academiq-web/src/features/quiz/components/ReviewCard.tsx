@@ -1,7 +1,9 @@
-import { CheckCircle2, XCircle, MinusCircle } from "lucide-react";
+import { Check, X, Lightbulb } from "lucide-react";
 import type { Question } from "../../../lib/types";
+import { classNames } from "../../../lib/utils";
+import MathText from "../../../components/ui/MathText";
 
-const LABELS = ["A", "B", "C", "D"];
+const LABELS = ["A", "B", "C", "D", "E"];
 
 interface Props {
   question: Question;
@@ -9,97 +11,86 @@ interface Props {
   selectedIndex: number | null;
 }
 
-export default function ReviewCard({ question, index, selectedIndex }: Props) {
-  const isCorrect = selectedIndex === question.correct_index;
-  const isUnanswered = selectedIndex === null;
+const STATUS = {
+  correct: { label: "Correct", chip: "bg-brand-success/10 text-brand-success" },
+  wrong: { label: "Wrong", chip: "bg-brand-danger/10 text-brand-danger" },
+  unanswered: { label: "Skipped", chip: "bg-bg-tertiary text-text-secondary" },
+} as const;
 
+export default function ReviewCard({ question, index, selectedIndex }: Props) {
+  const isUnanswered = selectedIndex === null;
+  const isCorrect = selectedIndex === question.correct_index;
   const status = isUnanswered ? "unanswered" : isCorrect ? "correct" : "wrong";
 
-  const borderColor = {
-    correct: "border-l-brand-success",
-    wrong: "border-l-brand-danger",
-    unanswered: "border-l-brand-warning",
-  }[status];
-
-  const StatusIcon =
-    status === "correct" ? CheckCircle2 : status === "wrong" ? XCircle : MinusCircle;
-
-  const statusColor = {
-    correct: "text-brand-success",
-    wrong: "text-brand-danger",
-    unanswered: "text-brand-warning",
-  }[status];
-
   return (
-    <div
-      className={`rounded-xl border border-bg-border border-l-4 ${borderColor} bg-bg-secondary p-4 sm:p-5`}
-    >
+    <div className="rounded-xl border border-bg-border bg-bg-primary p-4 sm:p-5">
       {/* Header */}
-      <div className="flex items-start gap-3 mb-4">
-        <StatusIcon
-          size={20}
-          className={`${statusColor} shrink-0 mt-0.5`}
-        />
-        <div className="flex-1 min-w-0">
-          <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
-            Question {index + 1}
-            {question.topic_name && (
-              <span className="ml-2 text-text-muted/70 font-medium normal-case tracking-normal">
-                · {question.topic_name}
-              </span>
-            )}
-          </div>
-          <p className="text-sm sm:text-base font-semibold text-text-primary leading-relaxed">
-            {question.question_text}
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3 mb-2.5">
+        <span className="text-xs font-semibold text-text-muted">
+          Question {index + 1}
+        </span>
+        <span
+          className={classNames(
+            "text-xs font-semibold px-2 py-0.5 rounded-full",
+            STATUS[status].chip
+          )}
+        >
+          {STATUS[status].label}
+        </span>
       </div>
 
+      <MathText
+        text={question.question_text}
+        className="block text-base sm:text-[17px] sm:leading-[27px] font-semibold text-text-primary leading-[26px]"
+      />
+
       {/* Options */}
-      <div className="space-y-2 mb-4">
+      <div className="space-y-2 mt-4">
         {question.options.map((opt, i) => {
           const isCorrectOption = i === question.correct_index;
           const isSelectedOption = i === selectedIndex;
-
-          let className = "border-bg-border bg-bg-primary";
-          let badge: React.ReactNode = null;
-
-          if (isCorrectOption) {
-            className = "border-brand-success bg-brand-success/10";
-            badge = (
-              <span className="text-[10px] font-bold uppercase text-brand-success shrink-0">
-                {isSelectedOption ? "✓ Your answer · Correct" : "Correct answer"}
-              </span>
-            );
-          } else if (isSelectedOption) {
-            className = "border-brand-danger bg-brand-danger/10";
-            badge = (
-              <span className="text-[10px] font-bold uppercase text-brand-danger shrink-0">
-                Your answer
-              </span>
-            );
-          }
+          const isWrongPick = isSelectedOption && !isCorrectOption;
 
           return (
             <div
               key={i}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border ${className}`}
+              className={classNames(
+                "flex items-start gap-3 px-3 py-2.5 rounded-lg border",
+                isCorrectOption
+                  ? "border-brand-success/50 bg-brand-success/[0.07]"
+                  : isWrongPick
+                  ? "border-brand-danger/50 bg-brand-danger/[0.07]"
+                  : "border-bg-border bg-bg-secondary"
+              )}
             >
               <span
-                className={`shrink-0 w-6 h-6 rounded flex items-center justify-center text-[11px] font-bold ${
+                className={classNames(
+                  "shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold",
                   isCorrectOption
                     ? "bg-brand-success text-white"
-                    : isSelectedOption
+                    : isWrongPick
                     ? "bg-brand-danger text-white"
-                    : "bg-bg-tertiary text-text-muted"
-                }`}
+                    : "bg-bg-tertiary text-text-secondary"
+                )}
               >
-                {LABELS[i]}
+                {isCorrectOption ? <Check size={14} /> : isWrongPick ? <X size={14} /> : LABELS[i]}
               </span>
-              <span className="flex-1 text-xs sm:text-sm text-text-primary leading-snug">
-                {opt}
-              </span>
-              {badge}
+              <div className="flex-1 min-w-0 pt-0.5">
+                <MathText
+                  text={opt}
+                  className="block text-[15px] leading-[23px] sm:text-base sm:leading-6 text-text-primary"
+                />
+                {(isSelectedOption || isCorrectOption) && (
+                  <div
+                    className={classNames(
+                      "text-xs font-semibold mt-1",
+                      isCorrectOption ? "text-brand-success" : "text-brand-danger"
+                    )}
+                  >
+                    {isCorrectOption && !isSelectedOption ? "Correct answer" : "Your answer"}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
@@ -107,16 +98,19 @@ export default function ReviewCard({ question, index, selectedIndex }: Props) {
 
       {/* Explanation */}
       {question.explanation ? (
-        <div className="rounded-lg bg-brand-warning/5 border border-brand-warning/20 p-3">
-          <div className="flex items-start gap-2">
-            <span className="text-base leading-none">💡</span>
-            <div className="flex-1 text-xs sm:text-sm text-text-secondary leading-relaxed">
-              <span className="font-bold text-text-primary">Explanation: </span>
-              {question.explanation}
-            </div>
+        <div className="mt-4 rounded-lg bg-bg-tertiary px-4 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary mb-1.5">
+            <Lightbulb size={14} className="text-brand-warning" />
+            Explanation
           </div>
+          <MathText
+            text={question.explanation}
+            className="block text-[15px] leading-[24px] sm:text-base sm:leading-[26px] text-text-body"
+          />
         </div>
-      ) : (<div className="rounded-lg bg-bg-tertiary p-3 text-xs sm:text-sm text-text-muted italic text-center">No explanation provided for this question.</div>)}
+      ) : (
+        <p className="mt-4 text-sm text-text-muted">No explanation for this question.</p>
+      )}
     </div>
   );
 }
