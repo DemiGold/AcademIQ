@@ -7,6 +7,7 @@ import {
   deleteToken,
   type TokenRow,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
 
 type FilterStatus = "all" | "unused" | "used";
 
@@ -24,7 +25,7 @@ export default function Tokens() {
   const [genPrice, setGenPrice] = useState(2000);
   const [showGenForm, setShowGenForm] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["tokens", filter],
     queryFn: () => fetchTokens(filter),
   });
@@ -179,6 +180,8 @@ export default function Tokens() {
       <div className="bg-white rounded-xl border border-bg-border overflow-hidden">
         {isLoading ? (
           <div className="p-10 text-center text-text-muted text-sm">Loading…</div>
+        ) : !data ? (
+          <LoadError what="the tokens" onRetry={() => void refetch()} retrying={isFetching} />
         ) : rows.length === 0 ? (
           <div className="p-10 text-center text-text-muted text-sm">
             No tokens yet. Click "Generate Tokens" to create your first batch.

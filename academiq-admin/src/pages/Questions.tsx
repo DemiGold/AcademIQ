@@ -22,6 +22,7 @@ import {
   deleteQuestion,
   type QuestionRow,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
 
 const PAGE_SIZE = 20;
 const LABELS = ["A", "B", "C", "D"];
@@ -224,6 +225,12 @@ export default function Questions() {
       <div className="bg-white rounded-xl border border-bg-border overflow-hidden">
         {questionsQuery.isLoading ? (
           <div className="p-16 text-center text-text-muted text-sm">Loading…</div>
+        ) : !questionsQuery.data ? (
+          <LoadError
+            what="the questions"
+            onRetry={() => void questionsQuery.refetch()}
+            retrying={questionsQuery.isFetching}
+          />
         ) : rows.length === 0 ? (
           <EmptyState hasFilters={!!search || !!topicId || status !== "all"} />
         ) : (
@@ -347,14 +354,15 @@ export default function Questions() {
       )}
 
       {/* Modals */}
-      <QuestionFormModal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        onSaved={handleSaved}
-        courseId={courseId}
-        topics={topicsQuery.data ?? []}
-        editing={editing}
-      />
+      {formOpen && (
+        <QuestionFormModal
+          onClose={() => setFormOpen(false)}
+          onSaved={handleSaved}
+          courseId={courseId}
+          topics={topicsQuery.data ?? []}
+          editing={editing}
+        />
+      )}
 
       <BulkUploadModal
         open={bulkOpen}

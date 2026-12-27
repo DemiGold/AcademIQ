@@ -17,6 +17,7 @@ import {
   fetchCourses,
   type AttemptAnswer,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
 
 const PAGE_SIZE = 50;
 const LABELS = ["A", "B", "C", "D"];
@@ -88,25 +89,25 @@ export default function Attempts() {
         <MiniStat
           icon={BarChart3}
           label="Total Attempts"
-          value={stats?.total_attempts ?? 0}
+          value={stats?.total_attempts ?? "-"}
           tone="brand"
         />
         <MiniStat
           icon={Target}
           label="Average Score"
-          value={stats?.average_score ? `${stats.average_score}%` : "0%"}
+          value={stats ? `${stats.average_score ?? 0}%` : "-"}
           tone="warning"
         />
         <MiniStat
           icon={TrendingUp}
           label="Pass Rate"
-          value={stats ? `${stats.pass_rate}%` : "0%"}
+          value={stats ? `${stats.pass_rate}%` : "-"}
           tone="success"
         />
         <MiniStat
           icon={UsersIcon}
           label="Active Students"
-          value={stats?.unique_students ?? 0}
+          value={stats?.unique_students ?? "-"}
           tone="accent"
         />
       </div>
@@ -164,6 +165,12 @@ export default function Attempts() {
       <div className="bg-white rounded-xl border border-bg-border overflow-hidden">
         {attemptsQuery.isLoading ? (
           <div className="p-16 text-center text-text-muted text-sm">Loading…</div>
+        ) : !attemptsQuery.data ? (
+          <LoadError
+            what="the attempts"
+            onRetry={() => void attemptsQuery.refetch()}
+            retrying={attemptsQuery.isFetching}
+          />
         ) : rows.length === 0 ? (
           <div className="p-16 text-center">
             <div className="w-16 h-16 rounded-2xl bg-bg-tertiary flex items-center justify-center mx-auto mb-4">
@@ -327,9 +334,11 @@ function AttemptDetailDrawer({
         {detailQuery.isLoading ? (
           <div className="p-16 text-center text-text-muted text-sm">Loading…</div>
         ) : !detail ? (
-          <div className="p-16 text-center text-text-muted text-sm">
-            Could not load attempt.
-          </div>
+          <LoadError
+            what="this attempt"
+            onRetry={() => void detailQuery.refetch()}
+            retrying={detailQuery.isFetching}
+          />
         ) : (
           <div className="p-6 space-y-6">
             <div className="bg-bg-primary/40 rounded-xl p-5 grid grid-cols-3 gap-4">

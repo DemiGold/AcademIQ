@@ -1,5 +1,6 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import {
   createCourse,
   updateCourse,
@@ -7,7 +8,6 @@ import {
 } from "../../services/adminService";
 
 interface Props {
-  open: boolean;
   onClose: () => void;
   onSaved: () => void;
   editing: CourseRow | null;
@@ -19,28 +19,21 @@ const FACULTIES = [
   "Engineering",
 ] as const;
 
-export default function CourseFormModal({ open, onClose, onSaved, editing }: Props) {
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [targetFaculties, setTargetFaculties] = useState<string[]>([]);
+/** Render only while open: the form starts from `editing` each time it mounts. */
+export default function CourseFormModal({ onClose, onSaved, editing }: Props) {
+  const [code, setCode] = useState(editing?.code ?? "");
+  const [name, setName] = useState(editing?.name ?? "");
+  const [targetFaculties, setTargetFaculties] = useState<string[]>(
+    editing?.target_faculties ?? []
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    if (editing) {
-      setCode(editing.code);
-      setName(editing.name);
-      setTargetFaculties(editing.target_faculties ?? []);
-    } else {
-      setCode("");
-      setName("");
-      setTargetFaculties([]);
-    }
-    setError(null);
-  }, [open, editing]);
-
-  if (!open) return null;
+  const changed =
+    code !== (editing?.code ?? "") ||
+    name !== (editing?.name ?? "") ||
+    [...targetFaculties].sort().join() !== [...(editing?.target_faculties ?? [])].sort().join();
+  const requestClose = useUnsavedChanges(changed, onClose);
 
   const toggleFaculty = (f: string) => {
     setTargetFaculties((prev) =>
@@ -90,7 +83,7 @@ export default function CourseFormModal({ open, onClose, onSaved, editing }: Pro
   return (
     <div
       className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={onClose}
+      onClick={saving ? undefined : requestClose}
     >
       <div
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md"
@@ -108,7 +101,9 @@ export default function CourseFormModal({ open, onClose, onSaved, editing }: Pro
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={saving}
+            aria-label="Close"
             className="p-2 rounded-lg hover:bg-bg-tertiary text-text-muted transition"
           >
             <X size={18} />
@@ -188,7 +183,7 @@ export default function CourseFormModal({ open, onClose, onSaved, editing }: Pro
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={saving}
               className="px-4 py-2.5 rounded-lg border border-bg-border text-text-secondary text-sm font-semibold hover:bg-bg-tertiary transition disabled:opacity-50"
             >

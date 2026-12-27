@@ -1,12 +1,14 @@
 import { useState, useMemo } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, BookOpen, Loader2, Play, Crown } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
 import { useCourses } from "../../hooks/useCourses";
 import { useQuestions } from "../../hooks/useQuestions";
-import { useQuizStore } from "../../stores/quizStore";
+import { useStartQuiz } from "../../hooks/useStartQuiz";
 import { classNames, isPremium, shuffle } from "../../lib/utils";
+import { MAX_QUIZ_QUESTIONS, quizSize } from "../../lib/quiz";
 import Button from "../../components/ui/Button";
+import ErrorState from "../../components/ui/ErrorState";
 
 const QUESTION_COUNTS = [
   { label: "10", value: 10 },
@@ -25,11 +27,15 @@ const optionClass = (active: boolean) =>
 
 export default function CourseDetailPage() {
   const { code } = useParams<{ code: string }>();
-  const navigate = useNavigate();
   const profile = useAuthStore((s) => s.profile);
-  const startQuiz = useQuizStore((s) => s.startQuiz);
+  const { startQuiz, startQuizDialog } = useStartQuiz();
 
-  const { data: courses, isLoading: loadingCourses } = useCourses();
+  const {
+    data: courses,
+    isLoading: loadingCourses,
+    isFetching: fetchingCourses,
+    refetch: refetchCourses,
+  } = useCourses();
   const course = useMemo(
     () => courses?.find((c) => c.code === code),
     [courses, code]
@@ -41,9 +47,15 @@ export default function CourseDetailPage() {
   const [customMinutes, setCustomMinutes] = useState<number>(10);
 
   // Full set (for the topic list) and the current selection.
-  const { data: allQuestions } = useQuestions(course?.id, null);
-  const { data: questions, isLoading: loadingQuestions } = useQuestions(
-    course?.id,
+  const { data: allQuestions } = useQuestions(course, null);
+  const {
+    data: questions,
+    isLoading: loadingQuestions,
+    isFetching: fetchingQuestions,
+    isError: questionsFailed,
+    refetch: refetchQuestions,
+  } = useQuestions(
+    course,
     topicId || null
   );
 
@@ -63,10 +75,7 @@ export default function CourseDetailPage() {
   }, [allQuestions]);
 
   const availableCount = questions?.length ?? 0;
-  const effectiveCount =
-    questionCount === 0
-      ? availableCount
-      : Math.min(questionCount, availableCount);
+  const effectiveCount = quizSize(questionCount, availableCount);
 
   const autoMinutes = effectiveCount;
   const durationMinutes =
@@ -74,13 +83,12 @@ export default function CourseDetailPage() {
 
   const lockedCount = premium
     ? 0
-    : Math.max(0, course ? course.total_questions - (allQuestions?.length ?? 0) : 0);
+    : Math.max(0, (course?.total_questions ?? 0) - (course?.available_questions ?? 0));
 
   const handleStart = () => {
     if (!course || !questions || questions.length === 0) return;
 
-    const shuffled = shuffle(questions);
-    const selected = questionCount === 0 ? shuffled : shuffled.slice(0, questionCount);
+    const selected = shuffle(questions).slice(0, effectiveCount);
     const duration = Math.max(60, durationMinutes * 60);
     const topicName = topicId ? topics.find((t) => t.id === topicId)?.name ?? null : null;
 
@@ -91,11 +99,8 @@ export default function CourseDetailPage() {
       topicId: topicId || null,
       topicName,
       questions: selected,
-      startedAt: Date.now(),
       durationSeconds: duration,
     });
-
-    navigate(`/quiz/${course.code}`);
   };
 
   if (loadingCourses) {
@@ -103,6 +108,16 @@ export default function CourseDetailPage() {
       <div className="flex items-center justify-center py-16">
         <Loader2 size={24} className="animate-spin text-text-muted" />
       </div>
+    );
+  }
+
+  if (!courses) {
+    return (
+      <ErrorState
+        what="this course"
+        onRetry={() => void refetchCourses()}
+        retrying={fetchingCourses}
+      />
     );
   }
 
@@ -243,7 +258,9 @@ export default function CourseDetailPage() {
                 disabled={availableCount > 0 && opt.value > availableCount}
                 className={optionClass(questionCount === opt.value)}
               >
-                {opt.label}
+                {opt.value === 0 && availableCount > MAX_QUIZ_QUESTIONS
+                  ? `Max ${MAX_QUIZ_QUESTIONS}`
+                  : opt.label}
               </button>
             ))}
           </div>
@@ -297,20 +314,28 @@ export default function CourseDetailPage() {
 
         {/* Pinned to the bottom on phones so Start is always in reach */}
         <div className="sticky bottom-[calc(72px_+_env(safe-area-inset-bottom,0px))] md:static -mx-5 sm:-mx-6 px-5 sm:px-6 py-3 md:py-0 bg-bg-secondary/95 backdrop-blur-md md:bg-transparent border-t border-bg-border md:border-0 rounded-b-2xl">
+          {questionsFailed && !questions && (
+            <p role="alert" className="text-sm text-brand-danger mb-2.5">
+              We couldn't load the questions. Check your connection and try again.
+            </p>
+          )}
           <Button
             size="lg"
             fullWidth
-            onClick={handleStart}
-            disabled={loadingQuestions || availableCount === 0}
-            loading={loadingQuestions}
+            onClick={questionsFailed && !questions ? () => void refetchQuestions() : handleStart}
+            disabled={loadingQuestions || (availableCount === 0 && !questionsFailed)}
+            loading={loadingQuestions || (fetchingQuestions && !questions)}
           >
-            {!loadingQuestions && <Play size={16} />}
-            {availableCount === 0 && !loadingQuestions
+            {questions && <Play size={16} />}
+            {questionsFailed && !questions
+              ? "Try again"
+              : availableCount === 0 && !loadingQuestions
               ? "No questions available"
               : `Start · ${effectiveCount} questions · ${durationMinutes} min`}
           </Button>
         </div>
       </div>
+      {startQuizDialog}
     </div>
   );
 }

@@ -67,4 +67,8 @@ academiq-full-codebase.txt
 extract-all.sh
 extract-code.sh.env
 .env.local
-supabase/
+# Database: only migrations and tests are shared. Seed and reset scripts stay out.
+supabase/*
+!supabase/migrations/
+!supabase/tests/
+!supabase/README.md

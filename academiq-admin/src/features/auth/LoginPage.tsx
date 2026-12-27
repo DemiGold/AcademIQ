@@ -42,7 +42,14 @@ export default function LoginPage() {
         .eq("id", data.user.id)
         .single();
 
-      if (profileError || !profile || profile.role !== "super_admin") {
+      if (profileError && profileError.code !== "PGRST116") {
+        await supabase.auth.signOut();
+        setError("Couldn't check your account. Check your connection and try again.");
+        setLoading(false);
+        return;
+      }
+
+      if (!profile || profile.role !== "super_admin") {
         await supabase.auth.signOut();
         setError("Access denied. This account is not authorized for the admin panel.");
         setLoading(false);

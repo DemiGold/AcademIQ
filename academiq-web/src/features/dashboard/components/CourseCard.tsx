@@ -8,7 +8,10 @@ interface Props {
 }
 
 export default function CourseCard({ course, isPremium }: Props) {
-  const hasLocked = !isPremium && course.total_questions > course.available_questions;
+  const locked = isPremium
+    ? 0
+    : Math.max(0, (course.total_questions ?? 0) - (course.available_questions ?? 0));
+  const hasLocked = locked > 0;
   const totalShown = isPremium ? course.total_questions : course.available_questions;
 
   return (
@@ -39,11 +42,13 @@ export default function CourseCard({ course, isPremium }: Props) {
       <div className="flex items-center gap-3 text-xs text-text-muted border-t border-bg-border pt-3">
         <span className="inline-flex items-center gap-1">
           <FileText size={12} />
-          {totalShown} {totalShown === 1 ? "question" : "questions"}
+          {totalShown === null
+            ? "Question count unavailable"
+            : `${totalShown} ${totalShown === 1 ? "question" : "questions"}`}
           {hasLocked && (
             <span className="text-brand-warning font-semibold">
               {" "}
-              +{course.total_questions - course.available_questions} locked
+              +{locked} locked
             </span>
           )}
         </span>

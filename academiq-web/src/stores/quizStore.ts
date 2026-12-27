@@ -1,31 +1,30 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
 import { generateUUID } from "../lib/utils";
-import type { Question } from "../lib/types";
+import { secondsLeft } from "../lib/quiz";
+import {
+  clearQuiz,
+  loadQuiz,
+  saveConfig,
+  saveProgress,
+  type QuizConfig,
+} from "../lib/quizStorage";
 
-interface QuizConfig {
-  sessionId: string;
-  courseId: string;
-  courseCode: string;
-  courseName: string;
-  topicId: string | null;
-  topicName: string | null;
-  questions: Question[];
-  startedAt: number;
-  durationSeconds: number;
-}
-
-type StartQuizInput = Omit<QuizConfig, "sessionId">;
+export type StartQuizInput = Omit<QuizConfig, "sessionId" | "startedAt">;
 
 interface QuizState extends Partial<QuizConfig> {
+  /** The account this quiz belongs to. */
+  ownerId: string | null;
   currentIndex: number;
   answers: Record<string, number>;
   timeLeft: number;
 
+  /** Switches to an account and brings back its unfinished quiz, if any. */
+  loadFor: (userId: string | null) => void;
   startQuiz: (config: StartQuizInput) => void;
   selectAnswer: (questionId: string, optionIndex: number) => void;
   setIndex: (index: number) => void;
   tick: () => void;
+  /** Forgets the quiz, on screen and on the phone. */
   reset: () => void;
 }
 
@@ -44,47 +43,67 @@ const EMPTY_STATE = {
   timeLeft: 0,
 };
 
-export const useQuizStore = create<QuizState>()(
-  persist(
-    (set, get) => ({
-      ...EMPTY_STATE,
+export const useQuizStore = create<QuizState>()((set, get) => {
+  const persistProgress = () => {
+    const { ownerId, sessionId, currentIndex, answers } = get();
+    if (ownerId && sessionId) saveProgress(ownerId, { sessionId, currentIndex, answers });
+  };
 
-      startQuiz: (config) =>
-        set({
-          ...config,
-          sessionId: generateUUID(),
-          currentIndex: 0,
-          answers: {},
-          timeLeft: config.durationSeconds,
+  return {
+    ...EMPTY_STATE,
+    ownerId: null,
+
+    loadFor: (userId) => {
+      if (get().ownerId === userId) return;
+      const saved = userId ? loadQuiz(userId) : null;
+      set({
+        ...EMPTY_STATE,
+        ownerId: userId,
+        ...(saved && {
+          ...saved.config,
+          answers: saved.progress.answers,
+          currentIndex: saved.progress.currentIndex,
+          timeLeft: secondsLeft(saved.config.startedAt, saved.config.durationSeconds),
         }),
+      });
+    },
 
-      selectAnswer: (questionId, optionIndex) => {
-        const answers = get().answers;
-        set({ answers: { ...answers, [questionId]: optionIndex } });
-      },
+    startQuiz: (input) => {
+      const config: QuizConfig = {
+        ...input,
+        sessionId: generateUUID(),
+        startedAt: Date.now(),
+      };
+      const { ownerId } = get();
+      if (ownerId) saveConfig(ownerId, config);
+      set({ ...config, currentIndex: 0, answers: {}, timeLeft: config.durationSeconds });
+    },
 
-      setIndex: (index) => {
-        const qs = get().questions;
-        if (!qs) return;
-        const clamped = Math.max(0, Math.min(qs.length - 1, index));
-        set({ currentIndex: clamped });
-      },
+    selectAnswer: (questionId, optionIndex) => {
+      set({ answers: { ...get().answers, [questionId]: optionIndex } });
+      persistProgress();
+    },
 
-      // Wall-clock tick: recomputes remaining seconds from startedAt.
-      // Immune to browser background-tab throttling.
-      tick: () => {
-        const { startedAt, durationSeconds, timeLeft } = get();
-        if (!startedAt || !durationSeconds) return;
-        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-        const remaining = Math.max(0, durationSeconds - elapsed);
-        if (remaining !== timeLeft) set({ timeLeft: remaining });
-      },
+    setIndex: (index) => {
+      const qs = get().questions;
+      if (!qs) return;
+      set({ currentIndex: Math.max(0, Math.min(qs.length - 1, index)) });
+      persistProgress();
+    },
 
-      reset: () => set(EMPTY_STATE),
-    }),
-    {
-      name: "academiq-quiz",
-      storage: createJSONStorage(() => sessionStorage),
-    }
-  )
-);
+    // Recomputed from the start time, so a sleeping tab or closed app can't pause it.
+    // Not written to the phone: the start time is enough to work it out again.
+    tick: () => {
+      const { startedAt, durationSeconds, timeLeft } = get();
+      if (!startedAt || !durationSeconds) return;
+      const remaining = secondsLeft(startedAt, durationSeconds);
+      if (remaining !== timeLeft) set({ timeLeft: remaining });
+    },
+
+    reset: () => {
+      const { ownerId } = get();
+      if (ownerId) clearQuiz(ownerId);
+      set(EMPTY_STATE);
+    },
+  };
+});

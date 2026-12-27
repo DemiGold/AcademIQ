@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Mail,
   Phone,
@@ -15,7 +13,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
 import { supabase } from "../../services/supabase";
-import { useQuizStore } from "../../stores/quizStore";
+import { useLogout } from "../../hooks/useLogout";
 import { isPremium, getInitials } from "../../lib/utils";
 import Button from "../../components/ui/Button";
 import PremiumBanner from "../dashboard/components/PremiumBanner";
@@ -32,11 +30,9 @@ function isJambReg(id: string | null | undefined): boolean {
 }
 
 export default function ProfilePage() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const profile = useAuthStore((s) => s.profile);
   const user = useAuthStore((s) => s.user);
-  const signOut = useAuthStore((s) => s.signOut);
+  const { logout, unsaved } = useLogout();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
 
@@ -81,10 +77,7 @@ export default function ProfilePage() {
   const confirmLogout = async () => {
     setLogoutConfirm(false);
     setLoggingOut(true);
-    await signOut();
-    useQuizStore.getState().reset();
-    queryClient.clear();
-    navigate("/login", { replace: true });
+    await logout();
   };
 
   const premium = isPremium(profile);
@@ -217,7 +210,7 @@ export default function ProfilePage() {
       <ConfirmDialog
         open={logoutConfirm}
         title="Log out of AcademIQ?"
-        message="You'll need to sign in again to continue."
+        message={unsaved ?? "You'll need to sign in again to continue."}
         confirmLabel="Log out"
         cancelLabel="Stay signed in"
         tone="danger"

@@ -4,12 +4,13 @@ import { BookOpen, Search, X } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
 import { useCourses } from "../../hooks/useCourses";
 import { isPremium } from "../../lib/utils";
+import ErrorState from "../../components/ui/ErrorState";
 import { CourseGridSkeleton } from "../../components/ui/Skeleton";
 import CourseCard from "../dashboard/components/CourseCard";
 
 export default function CoursesListPage() {
   const profile = useAuthStore((s) => s.profile);
-  const { data: courses, isLoading, error } = useCourses();
+  const { data: courses, isLoading, isFetching, refetch } = useCourses();
   const [search, setSearch] = useState("");
 
   const premium = isPremium(profile);
@@ -71,10 +72,8 @@ export default function CoursesListPage() {
       {/* List */}
       {isLoading ? (
         <CourseGridSkeleton count={6} />
-      ) : error ? (
-        <div className="rounded-xl border border-brand-danger/30 bg-brand-danger/10 px-4 py-3 text-sm text-brand-danger">
-          Failed to load courses: {(error as Error).message}
-        </div>
+      ) : !courses ? (
+        <ErrorState what="your courses" onRetry={() => void refetch()} retrying={isFetching} />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-bg-border bg-bg-secondary px-6 py-12 text-center">
           <div className="w-14 h-14 rounded-2xl bg-bg-tertiary flex items-center justify-center mx-auto mb-3">

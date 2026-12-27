@@ -7,12 +7,13 @@ import {
   CourseGridSkeleton,
   StatCardSkeleton,
 } from "../../components/ui/Skeleton";
+import ErrorState from "../../components/ui/ErrorState";
 import PremiumBanner from "./components/PremiumBanner";
 import CourseCard from "./components/CourseCard";
 
 export default function DashboardPage() {
   const profile = useAuthStore((s) => s.profile);
-  const { data: courses, isLoading, error } = useCourses();
+  const { data: courses, isLoading, isFetching, refetch } = useCourses();
 
   const premium = isPremium(profile);
   const [now] = useState(() => Date.now());
@@ -24,15 +25,18 @@ export default function DashboardPage() {
     : 0;
   const name = profile?.full_name?.split(" ")[0] ?? "there";
 
+  // One missing count makes the total wrong, so it is shown as unknown.
+  const countsKnown =
+    !!courses && courses.every((c) => c.total_questions !== null && c.available_questions !== null);
   const totalAvailable =
     courses?.reduce(
-      (sum, c) => sum + (premium ? c.total_questions : c.available_questions),
+      (sum, c) => sum + ((premium ? c.total_questions : c.available_questions) ?? 0),
       0
     ) ?? 0;
   const totalLocked = premium
     ? 0
     : courses?.reduce(
-        (sum, c) => sum + (c.total_questions - c.available_questions),
+        (sum, c) => sum + ((c.total_questions ?? 0) - (c.available_questions ?? 0)),
         0
       ) ?? 0;
 
@@ -63,13 +67,13 @@ export default function DashboardPage() {
             <StatCard
               icon={BookOpen}
               label="Courses"
-              value={courses?.length ?? 0}
+              value={courses?.length ?? "-"}
               tone="brand"
             />
             <StatCard
               icon={Sparkles}
               label="Available"
-              value={totalAvailable}
+              value={countsKnown ? totalAvailable : "-"}
               tone="success"
             />
             {premium ? (
@@ -83,7 +87,7 @@ export default function DashboardPage() {
               <StatCard
                 icon={Lock}
                 label="Locked"
-                value={totalLocked}
+                value={countsKnown ? totalLocked : "-"}
                 tone={totalLocked > 0 ? "warning" : "muted"}
               />
             )}
@@ -109,11 +113,9 @@ export default function DashboardPage() {
 
         {isLoading ? (
           <CourseGridSkeleton count={6} />
-        ) : error ? (
-          <div className="rounded-xl border border-brand-danger/30 bg-brand-danger/10 px-4 py-3 text-sm text-brand-danger">
-            Failed to load courses: {(error as Error).message}
-          </div>
-        ) : courses && courses.length > 0 ? (
+        ) : !courses ? (
+          <ErrorState what="your courses" onRetry={() => void refetch()} retrying={isFetching} />
+        ) : courses.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {courses.map((course) => (
               <CourseCard key={course.id} course={course} isPremium={premium} />
@@ -145,7 +147,7 @@ function StatCard({
 }: {
   icon: React.ElementType;
   label: string;
-  value: number;
+  value: number | string;
   tone: "brand" | "success" | "warning" | "muted";
 }) {
   const tones: Record<string, string> = {

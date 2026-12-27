@@ -1,9 +1,10 @@
 import { supabase } from "./supabase";
 import type { Course } from "../lib/types";
 
+/** Counts are null when the server sent none for this course: unknown, not zero. */
 export interface CourseWithStats extends Course {
-  total_questions: number;
-  available_questions: number;
+  total_questions: number | null;
+  available_questions: number | null;
 }
 
 export async function fetchCoursesWithStats(): Promise<CourseWithStats[]> {
@@ -28,7 +29,7 @@ export async function fetchCoursesWithStats(): Promise<CourseWithStats[]> {
 
   return ((coursesRes.data ?? []) as Course[]).map((c) => ({
     ...c,
-    total_questions: statsMap[c.id]?.total_questions ?? 0,
-    available_questions: statsMap[c.id]?.available_questions ?? 0,
+    total_questions: statsMap[c.id]?.total_questions ?? null,
+    available_questions: statsMap[c.id]?.available_questions ?? null,
   }));
 }

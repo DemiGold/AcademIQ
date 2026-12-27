@@ -15,4 +15,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     autoRefreshToken: true,
     detectSessionInUrl: true,
   },
+  // React Query already retries once. Retrying here as well made a failed page
+  // take about 15 seconds to say so.
+  db: { retry: false },
 });

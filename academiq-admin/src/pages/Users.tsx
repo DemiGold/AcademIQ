@@ -18,6 +18,8 @@ import {
   adminUpdateUsername,
   type AdminUserRow,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const PAGE_SIZE = 50;
 
@@ -130,6 +132,12 @@ export default function Users() {
       <div className="bg-white rounded-xl border border-bg-border overflow-hidden">
         {usersQuery.isLoading ? (
           <div className="p-16 text-center text-text-muted text-sm">Loading…</div>
+        ) : !usersQuery.data ? (
+          <LoadError
+            what="the users"
+            onRetry={() => void usersQuery.refetch()}
+            retrying={usersQuery.isFetching}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState hasSearch={!!debouncedSearch} />
         ) : (
@@ -317,6 +325,11 @@ function UserActionDrawer({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const requestClose = useUnsavedChanges(
+    !!user && username !== (user.username ?? ""),
+    onClose
+  );
+
   if (!user) return null;
 
   const isPremiumNow =
@@ -376,7 +389,7 @@ function UserActionDrawer({
   return (
     <div
       className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex justify-end"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="bg-white w-full max-w-md h-full overflow-y-auto shadow-2xl"
@@ -391,7 +404,7 @@ function UserActionDrawer({
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="p-2 rounded-lg hover:bg-bg-tertiary text-text-muted transition"
           >
             <X size={18} />

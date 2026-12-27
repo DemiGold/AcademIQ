@@ -13,6 +13,8 @@ interface AuthState {
   initialized: boolean;
   loading: boolean;
   profileLoading: boolean;
+  /** The last profile request failed. `profile` keeps its last known value. */
+  profileError: boolean;
   setSession: (session: Session | null) => void;
   setProfile: (profile: Profile | null) => void;
   refreshProfile: () => Promise<void>;
@@ -27,6 +29,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   loading: false,
   profileLoading: false,
+  profileError: false,
 
   setSession: (session) => set({ session, user: session?.user ?? null }),
   setProfile: (profile) => set({ profile }),
@@ -42,13 +45,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .from("profiles")
       .select("*")
       .eq("id", user.id)
-      .single();
+      .single()
+      .retry(true);
+    if (get().user?.id !== user.id) return; // a different account logged in meanwhile
     if (error) {
       console.error("Profile fetch error:", error.message);
-      set({ profile: null, profileLoading: false });
+      set({ profileLoading: false, profileError: true });
       return;
     }
-    set({ profile: data as Profile, profileLoading: false });
+    set({ profile: data as Profile, profileLoading: false, profileError: false });
   },
 
   signOut: async () => {
@@ -71,7 +76,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!authUnsubscribe) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange(
         (_event, session) => {
+          const sameUser = session?.user?.id === get().user?.id;
           set({ session, user: session?.user ?? null });
+          if (!sameUser) set({ profile: null, profileError: false });
           if (session?.user) {
             // Defer to avoid deadlocking the Supabase auth client
             setTimeout(() => get().refreshProfile(), 0);

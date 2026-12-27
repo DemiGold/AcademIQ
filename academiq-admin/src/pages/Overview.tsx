@@ -10,6 +10,7 @@ import {
   fetchRecentActivity,
   fetchSignupsSeries,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
 
 export default function Overview() {
   const stats = useQuery({
@@ -34,11 +35,13 @@ export default function Overview() {
     return <div className="text-text-secondary">Loading…</div>;
   }
 
-  if (stats.error || !stats.data) {
+  if (!stats.data) {
     return (
-      <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-4">
-        Failed to load stats: {(stats.error as Error)?.message ?? "Unknown"}
-      </div>
+      <LoadError
+        what="the overview"
+        onRetry={() => void stats.refetch()}
+        retrying={stats.isFetching}
+      />
     );
   }
 
@@ -81,7 +84,13 @@ export default function Overview() {
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <ChartCard title="Signups" subtitle="Last 30 days">
-          {signups.data ? <SignupsChart data={signups.data} /> : (
+          {signups.data ? <SignupsChart data={signups.data} /> : signups.isError ? (
+            <LoadError
+              what="the signups"
+              onRetry={() => void signups.refetch()}
+              retrying={signups.isFetching}
+            />
+          ) : (
             <div className="h-[240px] flex items-center justify-center text-sm text-text-muted">
               Loading…
             </div>
@@ -98,6 +107,12 @@ export default function Overview() {
         <ChartCard title="Recent Activations" subtitle="Latest token redemptions">
           {activity.data ? (
             <ActivityList items={activationItems} emptyText="No premium activations yet" />
+          ) : activity.isError ? (
+            <LoadError
+              what="recent activity"
+              onRetry={() => void activity.refetch()}
+              retrying={activity.isFetching}
+            />
           ) : (
             <div className="text-sm text-text-muted py-8 text-center">Loading…</div>
           )}
@@ -106,6 +121,12 @@ export default function Overview() {
         <ChartCard title="Recent Signups" subtitle="Newest students">
           {activity.data ? (
             <ActivityList items={signupItems} emptyText="No students yet" />
+          ) : activity.isError ? (
+            <LoadError
+              what="recent activity"
+              onRetry={() => void activity.refetch()}
+              retrying={activity.isFetching}
+            />
           ) : (
             <div className="text-sm text-text-muted py-8 text-center">Loading…</div>
           )}

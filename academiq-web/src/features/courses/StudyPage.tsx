@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
+import { useParams, Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -16,11 +16,12 @@ import {
 import { useCourses } from "../../hooks/useCourses";
 import { useQuestions } from "../../hooks/useQuestions";
 import { fetchTopics } from "../../services/topicService";
-import { useQuizStore } from "../../stores/quizStore";
+import { useStartQuiz } from "../../hooks/useStartQuiz";
 import { useAuthStore } from "../../stores/authStore";
 import { classNames, isPremium, shuffle } from "../../lib/utils";
 import type { Topic } from "../../lib/types";
 import Button from "../../components/ui/Button";
+import ErrorState from "../../components/ui/ErrorState";
 import MarkdownNotes from "../../components/ui/MarkdownNotes";
 
 const READ_KEY = "academiq-read-chapters";
@@ -49,17 +50,26 @@ function readingMinutes(text: string | null): number {
 
 export default function StudyPage() {
   const { code } = useParams<{ code: string }>();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const startQuiz = useQuizStore((s) => s.startQuiz);
+  const { startQuiz, startQuizDialog } = useStartQuiz();
 
   const profile = useAuthStore((s) => s.profile);
   const premium = isPremium(profile);
 
-  const { data: courses, isLoading: loadingCourses } = useCourses();
+  const {
+    data: courses,
+    isLoading: loadingCourses,
+    isFetching: fetchingCourses,
+    refetch: refetchCourses,
+  } = useCourses();
   const course = useMemo(() => courses?.find((c) => c.code === code), [courses, code]);
 
-  const { data: topics, isLoading: loadingTopics } = useQuery({
+  const {
+    data: topics,
+    isLoading: loadingTopics,
+    isFetching: fetchingTopics,
+    refetch: refetchTopics,
+  } = useQuery({
     queryKey: ["topics", course?.id],
     queryFn: () => fetchTopics(course!.id),
     enabled: !!course?.id,
@@ -114,8 +124,13 @@ export default function StudyPage() {
     return () => obs.disconnect();
   }, [selectedTopic]);
 
-  const { data: questions, isLoading: loadingQuestions } = useQuestions(
-    course?.id,
+  const {
+    data: questions,
+    isLoading: loadingQuestions,
+    isError: questionsFailed,
+    refetch: refetchQuestions,
+  } = useQuestions(
+    course,
     selectedTopicId || null
   );
   const availableQuestions = questions?.length ?? 0;
@@ -131,10 +146,8 @@ export default function StudyPage() {
       topicId: selectedTopic.id,
       topicName: selectedTopic.name,
       questions: selected,
-      startedAt: Date.now(),
       durationSeconds: Math.max(60, selected.length * 60),
     });
-    navigate(`/quiz/${course.code}`);
   };
 
   if (loadingCourses || loadingTopics) {
@@ -142,6 +155,16 @@ export default function StudyPage() {
       <div className="flex items-center justify-center py-20">
         <Loader2 size={24} className="animate-spin text-text-muted" />
       </div>
+    );
+  }
+
+  if (!courses) {
+    return (
+      <ErrorState
+        what="this course"
+        onRetry={() => void refetchCourses()}
+        retrying={fetchingCourses}
+      />
     );
   }
 
@@ -197,8 +220,19 @@ export default function StudyPage() {
     );
   }
 
-  const total = topics?.length ?? 0;
-  const readCount = topics?.filter((t) => readSet.has(t.id)).length ?? 0;
+  if (!topics) {
+    return (
+      <ErrorState
+        what="the notes for this course"
+        onRetry={() => void refetchTopics()}
+        retrying={fetchingTopics}
+      />
+    );
+  }
+
+  const noQuestions = questionsFailed && !questions;
+  const total = topics.length;
+  const readCount = topics.filter((t) => readSet.has(t.id)).length;
   const minutes = readingMinutes(selectedTopic?.summary ?? null);
 
   return (
@@ -332,8 +366,8 @@ export default function StudyPage() {
                     </p>
                     <Button
                       size="lg"
-                      onClick={handleStartQuiz}
-                      disabled={loadingQuestions || availableQuestions === 0}
+                      onClick={noQuestions ? () => void refetchQuestions() : handleStartQuiz}
+                      disabled={loadingQuestions || (availableQuestions === 0 && !noQuestions)}
                       className="w-full sm:w-auto sm:min-w-[240px]"
                     >
                       {loadingQuestions ? (
@@ -343,6 +377,10 @@ export default function StudyPage() {
                       )}
                       {availableQuestions > 0
                         ? `Take quiz · ${quizCount} questions`
+                        : noQuestions
+                        ? "Couldn't load the quiz. Try again"
+                        : loadingQuestions
+                        ? "Loading quiz"
                         : "No questions yet"}
                     </Button>
                   </div>
@@ -372,6 +410,8 @@ export default function StudyPage() {
           </div>
         </>
       )}
+
+      {startQuizDialog}
 
       {/* Mobile chapter sheet */}
       {sheetOpen && topics && (

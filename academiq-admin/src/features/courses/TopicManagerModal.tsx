@@ -10,15 +10,17 @@ import {
   fetchQuestionCountsByTopic,
   type CourseRow,
 } from "../../services/adminService";
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
+import LoadError from "../../components/ui/LoadError";
 import MarkdownPreview from "../../components/ui/MarkdownPreview";
 
 interface Props {
-  open: boolean;
   onClose: () => void;
-  course: CourseRow | null;
+  course: CourseRow;
 }
 
-export default function TopicManagerModal({ open, onClose, course }: Props) {
+/** Render only while open. */
+export default function TopicManagerModal({ onClose, course }: Props) {
   const qc = useQueryClient();
   const [newTopic, setNewTopic] = useState("");
 
@@ -32,15 +34,13 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
   const [summaryTab, setSummaryTab] = useState<"edit" | "preview">("edit");
 
   const topicsQuery = useQuery({
-    queryKey: ["topics", course?.id],
-    queryFn: () => fetchTopics(course!.id),
-    enabled: !!course?.id && open,
+    queryKey: ["topics", course.id],
+    queryFn: () => fetchTopics(course.id),
   });
 
   const countsQuery = useQuery({
     queryKey: ["question-counts-by-topic"],
     queryFn: fetchQuestionCountsByTopic,
-    enabled: open,
   });
 
   const invalidate = () => {
@@ -50,7 +50,7 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
   };
 
   const addMut = useMutation({
-    mutationFn: (name: string) => createTopic(course!.id, name),
+    mutationFn: (name: string) => createTopic(course.id, name),
     onSuccess: () => {
       setNewTopic("");
       invalidate();
@@ -86,7 +86,14 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
     onError: (e) => alert(`Save summary failed: ${(e as Error).message}`),
   });
 
-  if (!open || !course) return null;
+  const savedSummary = topicsQuery.data?.find((t) => t.id === summaryTopicId)?.summary ?? "";
+  const notesChanged = summaryTopicId !== null && summaryValue !== savedSummary;
+  const renamedFrom = topicsQuery.data?.find((t) => t.id === editingId)?.name;
+  const changed =
+    notesChanged ||
+    newTopic.trim() !== "" ||
+    (editingId !== null && editingValue !== renamedFrom);
+  const requestClose = useUnsavedChanges(changed, onClose);
 
   const handleAdd = (e: FormEvent) => {
     e.preventDefault();
@@ -103,12 +110,14 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
   };
 
   const openSummaryEditor = (topicId: string, existing: string | null) => {
+    if (notesChanged && !confirm("Discard your unsaved notes?")) return;
     setSummaryTopicId(topicId);
     setSummaryValue(existing ?? "");
     setSummaryTab("edit");
   };
 
   const closeSummaryEditor = () => {
+    if (notesChanged && !confirm("Discard your unsaved notes?")) return;
     setSummaryTopicId(null);
     setSummaryValue("");
     setSummaryTab("edit");
@@ -120,7 +129,7 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
   return (
     <div
       className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col"
@@ -141,7 +150,7 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="p-2 rounded-lg hover:bg-bg-tertiary text-text-muted transition"
           >
             <X size={18} />
@@ -170,6 +179,12 @@ export default function TopicManagerModal({ open, onClose, course }: Props) {
         <div className="flex-1 overflow-y-auto">
           {topicsQuery.isLoading ? (
             <div className="p-10 text-center text-text-muted text-sm">Loading…</div>
+          ) : !topicsQuery.data ? (
+            <LoadError
+              what="the topics"
+              onRetry={() => void topicsQuery.refetch()}
+              retrying={topicsQuery.isFetching}
+            />
           ) : topics.length === 0 ? (
             <div className="p-10 text-center">
               <div className="w-12 h-12 rounded-xl bg-bg-tertiary flex items-center justify-center mx-auto mb-3">
@@ -357,7 +372,7 @@ Line breaks are also preserved, so plain text still works.`}
 
         <div className="px-6 py-4 border-t border-bg-border flex justify-end shrink-0">
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="px-5 py-2.5 rounded-lg border border-bg-border text-text-secondary text-sm font-semibold hover:bg-bg-tertiary transition"
           >
             Done

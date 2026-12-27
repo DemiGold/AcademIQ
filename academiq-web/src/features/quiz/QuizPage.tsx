@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Navigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Send, LayoutGrid, X } from "lucide-react";
 import { useQuizStore } from "../../stores/quizStore";
-import { submitExamAttempt } from "../../services/examService";
+import { useOutboxStore } from "../../stores/outboxStore";
+import { useAuthStore } from "../../stores/authStore";
+import { sendQuiz } from "../../services/quizSync";
+import type { PendingQuiz } from "../../lib/quizStorage";
+import type { QuizResult } from "./quizResult";
 import { classNames } from "../../lib/utils";
 import type { Question } from "../../lib/types";
 import Button from "../../components/ui/Button";
@@ -46,43 +50,64 @@ export default function QuizPage() {
   }, [sessionId, tick]);
 
   useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, []);
-
-  useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [currentIndex]);
 
   const doSubmit = useCallback(async () => {
-    if (!sessionId || !courseId || !courseCode || !questions) return;
+    const quiz = useQuizStore.getState();
+    const userId = useAuthStore.getState().user?.id;
+    if (!userId || !sessionId || !courseId || !courseCode || !questions) return;
     if (submittingRef.current) return;
 
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
 
-    const payload = questions.map((q) => ({
-      question_id: q.id,
-      selected_index: answers[q.id] ?? null,
-    }));
+    const item: PendingQuiz = {
+      id: sessionId,
+      userId,
+      courseId,
+      courseCode,
+      title: quiz.topicName ?? quiz.courseName ?? courseCode,
+      answers: questions.map((q) => ({
+        question_id: q.id,
+        selected_index: answers[q.id] ?? null,
+      })),
+      savedAt: Date.now(),
+    };
 
-    try {
-      const attemptId = await submitExamAttempt(sessionId, courseId, payload);
-      navigate(`/quiz/${courseCode}/result`, {
-        replace: true,
-        state: { attemptId, questions, answers },
-      });
-    } catch (err) {
-      setError((err as Error).message);
+    // Saved on the phone before sending, so closing the app now loses nothing.
+    const outbox = useOutboxStore.getState();
+    const savedHere = outbox.add(item);
+    const result = await sendQuiz(item);
+
+    if (result.status === "rejected" || (result.status === "waiting" && !savedHere)) {
+      // Keep the quiz open: the answers are still here.
+      outbox.remove(item.id);
+      setError(
+        result.status === "rejected"
+          ? result.message
+          : "No connection, and this phone couldn't save your answers. Keep this page open and try again."
+      );
       submittingRef.current = false;
       setSubmitting(false);
       autoSubmitRef.current = false;
+      return;
     }
+
+    const state: QuizResult = {
+      quizId: sessionId,
+      courseId,
+      courseCode,
+      courseName: quiz.courseName ?? courseCode,
+      topicId: quiz.topicId ?? null,
+      topicName: quiz.topicName ?? null,
+      questions,
+      answers,
+      durationSeconds: quiz.durationSeconds ?? 0,
+      timeTaken: Math.max(0, (quiz.durationSeconds ?? 0) - quiz.timeLeft),
+    };
+    navigate(`/quiz/${courseCode}/result`, { replace: true, state });
   }, [sessionId, courseId, courseCode, questions, answers, navigate]);
 
   useEffect(() => {

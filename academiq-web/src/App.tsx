@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "./stores/authStore";
+import { startQuizSync } from "./services/quizSync";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import PublicLayout from "./components/layout/PublicLayout";
 import StudentLayout from "./components/layout/StudentLayout";
@@ -27,6 +28,10 @@ const queryClient = new QueryClient({
     queries: {
       retry: 1,
       staleTime: 30_000,
+      // By default requests are paused while offline and never fail, which made
+      // pages look empty. This lets them fail, show an error, and retry later.
+      networkMode: "always",
+      refetchOnReconnect: true,
     },
   },
 });
@@ -79,6 +84,8 @@ export default function App() {
   useEffect(() => {
     initialize();
   }, [initialize]);
+
+  useEffect(() => startQuizSync(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

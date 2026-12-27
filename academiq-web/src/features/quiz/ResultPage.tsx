@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, Navigate, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -9,20 +9,17 @@ import {
   ChevronDown,
   RotateCcw,
   Award,
+  AlertTriangle,
+  CloudOff,
 } from "lucide-react";
-import type { Question } from "../../lib/types";
 import { useQuizStore } from "../../stores/quizStore";
+import { useOutboxStore } from "../../stores/outboxStore";
 import { useAuthStore } from "../../stores/authStore";
 import { fetchTopics } from "../../services/topicService";
 import { classNames, isPremium, shuffle } from "../../lib/utils";
 import Button from "../../components/ui/Button";
 import ReviewCard from "./components/ReviewCard";
-
-interface LocationState {
-  attemptId?: string;
-  questions?: Question[];
-  answers?: Record<string, number>;
-}
+import type { QuizResult } from "./quizResult";
 
 type Tone = "success" | "brand" | "warning" | "danger";
 
@@ -54,25 +51,32 @@ type Filter = "all" | "incorrect" | "correct";
 export default function ResultPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const state = (location.state ?? {}) as LocationState;
+  const {
+    quizId,
+    courseId,
+    courseCode,
+    courseName,
+    topicId,
+    topicName,
+    questions,
+    answers,
+    durationSeconds,
+    timeTaken = null,
+  } = (location.state ?? {}) as Partial<QuizResult>;
 
-  const courseId = useQuizStore((s) => s.courseId);
-  const courseCode = useQuizStore((s) => s.courseCode);
-  const courseName = useQuizStore((s) => s.courseName);
-  const topicId = useQuizStore((s) => s.topicId);
-  const topicName = useQuizStore((s) => s.topicName);
-  const durationSeconds = useQuizStore((s) => s.durationSeconds);
-  const timeLeft = useQuizStore((s) => s.timeLeft);
   const startQuiz = useQuizStore((s) => s.startQuiz);
+  const unsent = useOutboxStore((s) => s.items.find((i) => i.id === quizId));
   const profile = useAuthStore((s) => s.profile);
   const premium = isPremium(profile);
 
   const [showReview, setShowReview] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
 
-  const questions = state.questions;
-  const answers = state.answers;
-  const attemptId = state.attemptId;
+  // This quiz is finished, so it must not be offered as "unfinished" any more.
+  useEffect(() => {
+    const quiz = useQuizStore.getState();
+    if (quizId && quiz.sessionId === quizId) quiz.reset();
+  }, [quizId]);
 
   const stats = useMemo(() => {
     let correct = 0;
@@ -103,11 +107,6 @@ export default function ResultPage() {
   const { correct, wrong, unanswered, total, percentage } = stats;
   const { grade, message, tone } = gradeFor(percentage);
 
-  const timeTaken =
-    durationSeconds !== undefined && timeLeft !== undefined
-      ? Math.max(0, durationSeconds - timeLeft)
-      : null;
-
   const pctCorrect = total ? (correct / total) * 100 : 0;
   const pctWrong = total ? (wrong / total) * 100 : 0;
   const pctSkipped = Math.max(0, 100 - pctCorrect - pctWrong);
@@ -127,7 +126,6 @@ export default function ResultPage() {
       topicId: topicId ?? null,
       topicName: topicName ?? null,
       questions: shuffle(questions),
-      startedAt: Date.now(),
       durationSeconds,
     });
     navigate(`/quiz/${courseCode}`, { replace: true });
@@ -164,12 +162,7 @@ export default function ResultPage() {
               </p>
             )}
           </div>
-          {attemptId && (
-            <span className="mt-9 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-bg-tertiary text-text-secondary text-xs font-semibold shrink-0">
-              <Check size={12} className="text-brand-success" />
-              Saved
-            </span>
-          )}
+          <SavedState unsent={!!unsent} error={unsent?.error} />
         </div>
 
         {/* Score card: same language as the CGPA calculator */}
@@ -312,6 +305,23 @@ export default function ResultPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function SavedState({ unsent, error }: { unsent: boolean; error?: string }) {
+  const [Icon, label, color] = error
+    ? [AlertTriangle, "Not saved", "text-brand-danger"]
+    : unsent
+    ? [CloudOff, "Waiting to send", "text-brand-warning"]
+    : [Check, "Saved", "text-brand-success"];
+  return (
+    <span
+      role="status"
+      className="mt-9 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-bg-tertiary text-text-secondary text-xs font-semibold shrink-0"
+    >
+      <Icon size={12} className={color} />
+      {label}
+    </span>
   );
 }
 

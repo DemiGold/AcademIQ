@@ -2,6 +2,7 @@ import { useState, useRef, type FormEvent } from "react";
 import Papa from "papaparse";
 import { X, FileSpreadsheet, CheckCircle2, AlertCircle } from "lucide-react";
 import { supabase } from "../../services/supabase";
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import type { TopicOption } from "../../services/adminService";
 
 interface ParsedRow {
@@ -60,8 +61,6 @@ export default function BulkUploadModal({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string>("");
 
-  if (!open) return null;
-
   const reset = () => {
     setRows([]);
     setFileError(null);
@@ -74,6 +73,9 @@ export default function BulkUploadModal({
     reset();
     onClose();
   };
+  const requestClose = useUnsavedChanges(rows.length > 0, handleClose);
+
+  if (!open) return null;
 
   const handleFile = async (file: File) => {
     setFileError(null);
@@ -250,7 +252,7 @@ export default function BulkUploadModal({
   return (
     <div
       className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={handleClose}
+      onClick={saving ? undefined : requestClose}
     >
       <div
         className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col"
@@ -264,7 +266,9 @@ export default function BulkUploadModal({
             </p>
           </div>
           <button
-            onClick={handleClose}
+            onClick={requestClose}
+            disabled={saving}
+            aria-label="Close"
             className="p-2 rounded-lg hover:bg-bg-tertiary text-text-muted transition"
           >
             <X size={18} />

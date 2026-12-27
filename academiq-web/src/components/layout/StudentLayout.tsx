@@ -1,8 +1,11 @@
-import { Outlet, Link, NavLink, useNavigate, Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Outlet, Link, NavLink, Navigate } from "react-router-dom";
 import { GraduationCap, Home, BookOpen, Calculator, User, LogOut } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
-import { useQuizStore } from "../../stores/quizStore";
+import { useLogout } from "../../hooks/useLogout";
+import QuizRecoveryBanner from "../../features/quiz/components/QuizRecoveryBanner";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import ErrorState from "../ui/ErrorState";
 import ThemeToggle from "../ui/ThemeToggle";
 import { isPremium } from "../../lib/utils";
 
@@ -14,13 +17,14 @@ const NAV_ITEMS = [
 ];
 
 export default function StudentLayout() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const session = useAuthStore((s) => s.session);
   const profile = useAuthStore((s) => s.profile);
   const initialized = useAuthStore((s) => s.initialized);
   const profileLoading = useAuthStore((s) => s.profileLoading);
-  const signOut = useAuthStore((s) => s.signOut);
+  const profileError = useAuthStore((s) => s.profileError);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const { logout, unsaved } = useLogout();
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   if (!initialized) {
     return (
@@ -32,7 +36,23 @@ export default function StudentLayout() {
 
   if (!session) return <Navigate to="/login" replace />;
 
-  if (profileLoading && !profile) {
+  // Without a profile we can't tell free from premium, so don't guess.
+  if (!profile && profileError) {
+    return (
+      <div className="min-h-screen bg-bg-primary px-4 py-10">
+        <div className="max-w-md mx-auto">
+          <QuizRecoveryBanner />
+          <ErrorState
+            what="your account"
+            onRetry={() => void refreshProfile()}
+            retrying={profileLoading}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg-primary">
         <div className="text-text-secondary">Loading profile…</div>
@@ -40,11 +60,9 @@ export default function StudentLayout() {
     );
   }
 
-  const handleLogout = async () => {
-    await signOut();
-    useQuizStore.getState().reset();
-    queryClient.clear();
-    navigate("/login", { replace: true });
+  const handleLogout = () => {
+    if (unsaved) setConfirmLogout(true);
+    else void logout();
   };
 
   const premium = isPremium(profile);
@@ -102,6 +120,7 @@ export default function StudentLayout() {
 
       <main className="flex-1 pb-20 md:pb-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
+          <QuizRecoveryBanner />
           <Outlet />
         </div>
       </main>
@@ -124,6 +143,19 @@ export default function StudentLayout() {
           ))}
         </div>
       </nav>
+
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Log out?"
+        message={unsaved ?? ""}
+        confirmLabel="Log out"
+        cancelLabel="Stay logged in"
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void logout();
+        }}
+        onCancel={() => setConfirmLogout(false)}
+      />
     </div>
   );
 }

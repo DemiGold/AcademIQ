@@ -2,6 +2,8 @@ import { create } from "zustand";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../services/supabase";
 import type { Profile } from "../lib/types";
+import { useQuizStore } from "./quizStore";
+import { useOutboxStore } from "./outboxStore";
 
 let authUnsubscribe: (() => void) | null = null;
 
@@ -12,9 +14,32 @@ interface AuthState {
   initialized: boolean;
   loading: boolean;
   profileLoading: boolean;
+  /** The last profile request failed. `profile` keeps its last known value. */
+  profileError: boolean;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
   initialize: () => Promise<void>;
+}
+
+/**
+ * One place for every login, logout and token refresh, so an account's saved
+ * quiz is ready before any page renders, and never shows for someone else.
+ */
+function applySession(session: Session | null) {
+  const user = session?.user ?? null;
+  useQuizStore.getState().loadFor(user?.id ?? null);
+  useOutboxStore.getState().loadFor(user?.id ?? null);
+  if (user?.id === useAuthStore.getState().user?.id) {
+    useAuthStore.setState({ session, user });
+  } else {
+    useAuthStore.setState({
+      session,
+      user,
+      profile: null,
+      profileLoading: false,
+      profileError: false,
+    });
+  }
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -24,6 +49,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   loading: false,
   profileLoading: false,
+  profileError: false,
 
   refreshProfile: async () => {
     const user = get().user;
@@ -36,25 +62,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .from("profiles")
       .select("*")
       .eq("id", user.id)
-      .single();
+      .single()
+      .retry(true);
+    if (get().user?.id !== user.id) return; // someone else logged in meanwhile
     if (error) {
+      // Keep the last known profile: a dropped connection must not turn a
+      // premium student into a free one.
       console.error("Profile fetch error:", error.message);
-      set({ profile: null, profileLoading: false });
+      set({ profileLoading: false, profileError: true });
       return;
     }
-    set({ profile: data as Profile, profileLoading: false });
+    set({ profile: data as Profile, profileLoading: false, profileError: false });
   },
 
   signOut: async () => {
     await supabase.auth.signOut();
-    set({ session: null, user: null, profile: null, profileLoading: false });
+    applySession(null);
   },
 
   initialize: async () => {
     set({ loading: true });
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      set({ session, user: session?.user ?? null });
+      applySession(session);
       if (session?.user) await get().refreshProfile();
     } finally {
       set({ initialized: true, loading: false });
@@ -63,12 +93,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!authUnsubscribe) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange(
         (_event, session) => {
-          set({ session, user: session?.user ?? null });
-          if (session?.user) {
-            setTimeout(() => get().refreshProfile(), 0);
-          } else {
-            set({ profile: null, profileLoading: false });
-          }
+          applySession(session);
+          if (session?.user) setTimeout(() => get().refreshProfile(), 0);
         }
       );
       authUnsubscribe = () => subscription.unsubscribe();

@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from "../../stores/authStore";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
 import { useIdleTimeout } from "../../hooks/useIdleTimeout";
+import LoadError from "../ui/LoadError";
 
 const NAV_SECTIONS = [
   {
@@ -48,6 +49,8 @@ export default function AdminLayout() {
   const loading = useAuthStore((s) => s.loading);
   const profileLoading = useAuthStore((s) => s.profileLoading);
   const session = useAuthStore((s) => s.session);
+  const profileError = useAuthStore((s) => s.profileError);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
 
   useIdleTimeout(30);
 
@@ -62,7 +65,21 @@ export default function AdminLayout() {
 
   if (!session) return <Navigate to="/login" replace />;
 
-  if (profileLoading) {
+  if (!profile && profileError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-bg-primary">
+        <LoadError
+          what="your account"
+          onRetry={() => void refreshProfile()}
+          retrying={profileLoading}
+        />
+      </div>
+    );
+  }
+
+  // Only the first load may replace the page. The profile is also refreshed each
+  // time the browser tab is reopened, and that must not wipe open forms.
+  if (!profile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg-primary">
         <div className="text-text-secondary">Loading profile…</div>

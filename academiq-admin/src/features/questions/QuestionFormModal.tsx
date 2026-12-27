@@ -1,5 +1,6 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import {
   createQuestion,
   updateQuestion,
@@ -11,7 +12,6 @@ import {
 const LABELS = ["A", "B", "C", "D"];
 
 interface Props {
-  open: boolean;
   onClose: () => void;
   onSaved: () => void;
   courseId: string;
@@ -51,43 +51,41 @@ const EMPTY: FormState = {
   status: "draft",
 };
 
+function initialForm(editing: QuestionRow | null, topics: TopicOption[]): FormState {
+  if (!editing) return { ...EMPTY, topic_id: topics[0]?.id ?? "" };
+  return {
+    topic_id: editing.topic_id ?? "",
+    question_text: editing.question_text,
+    optA: editing.options[0] ?? "",
+    optB: editing.options[1] ?? "",
+    optC: editing.options[2] ?? "",
+    optD: editing.options[3] ?? "",
+    correct_index: editing.correct_index,
+    explanation: editing.explanation ?? "",
+    academic_session: editing.academic_session ?? "",
+    semester: editing.semester ?? "",
+    institution: editing.institution ?? "UNILAG",
+    is_free: editing.is_free,
+    status: editing.status,
+  };
+}
+
+/** Render only while open: the form starts from `editing` each time it mounts. */
 export default function QuestionFormModal({
-  open,
   onClose,
   onSaved,
   courseId,
   topics,
   editing,
 }: Props) {
-  const [form, setForm] = useState<FormState>(EMPTY);
+  // Fixed at opening, so reloading the topic list can't reset what was typed.
+  const [initial] = useState(() => initialForm(editing, topics));
+  const [form, setForm] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    if (editing) {
-      setForm({
-        topic_id: editing.topic_id ?? "",
-        question_text: editing.question_text,
-        optA: editing.options[0] ?? "",
-        optB: editing.options[1] ?? "",
-        optC: editing.options[2] ?? "",
-        optD: editing.options[3] ?? "",
-        correct_index: editing.correct_index,
-        explanation: editing.explanation ?? "",
-        academic_session: editing.academic_session ?? "",
-        semester: editing.semester ?? "",
-        institution: editing.institution ?? "UNILAG",
-        is_free: editing.is_free,
-        status: editing.status,
-      });
-    } else {
-      setForm({ ...EMPTY, topic_id: topics[0]?.id ?? "" });
-    }
-    setError(null);
-  }, [open, editing, topics]);
-
-  if (!open) return null;
+  const changed = (Object.keys(form) as (keyof FormState)[]).some((k) => form[k] !== initial[k]);
+  const requestClose = useUnsavedChanges(changed, onClose);
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -134,7 +132,7 @@ export default function QuestionFormModal({
   return (
     <div
       className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={onClose}
+      onClick={saving ? undefined : requestClose}
     >
       <div
         className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col"
@@ -152,7 +150,9 @@ export default function QuestionFormModal({
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={saving}
+            aria-label="Close"
             className="p-2 rounded-lg hover:bg-bg-tertiary text-text-muted transition"
           >
             <X size={18} />
@@ -331,7 +331,7 @@ export default function QuestionFormModal({
         <div className="px-6 py-4 border-t border-bg-border flex justify-end gap-2 shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             className="px-4 py-2.5 rounded-lg border border-bg-border text-text-secondary text-sm font-semibold hover:bg-bg-tertiary transition disabled:opacity-50"
           >

@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/** JAMB years accepted at registration. Add the new year before each intake. */
+export const JAMB_YEARS = ["2026", "2027"];
+const STUDENT_ID = new RegExp(`^((${JAMB_YEARS.join("|")})\\d{8}[A-Za-z]{2}|\\d{9})$`);
+
 export const loginSchema = z.object({
   email: z.string().email("Enter a valid email"),
   password: z.string().min(1, "Password is required"),
@@ -18,7 +22,10 @@ export const registerStep1Schema = z.object({
 export type RegisterStep1Input = z.infer<typeof registerStep1Schema>;
 
 export const registerStep2Schema = z.object({
-  student_id: z.string().regex(/^(2026\d{8}[A-Za-z]{2}|\d{9})$/, "Must be a 9-digit Matric No. or a 2026 JAMB Reg No. (e.g., 202612345678AB)"),
+  student_id: z.string().regex(
+    STUDENT_ID,
+    `Must be a 9-digit Matric No. or a ${JAMB_YEARS.join(" or ")} JAMB Reg No. (e.g., ${JAMB_YEARS[0]}12345678AB)`
+  ),
   faculty: z.enum(["Science", "Management Sciences", "Engineering"], {
     message: "Choose your faculty",
   }),

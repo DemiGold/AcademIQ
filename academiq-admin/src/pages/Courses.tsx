@@ -18,6 +18,7 @@ import {
   deleteCourse,
   type CourseRow,
 } from "../services/adminService";
+import LoadError from "../components/ui/LoadError";
 import CourseFormModal from "../features/courses/CourseFormModal";
 import TopicManagerModal from "../features/courses/TopicManagerModal";
 
@@ -188,6 +189,14 @@ export default function Courses() {
         <div className="bg-white rounded-xl border border-bg-border p-16 text-center text-text-muted text-sm">
           Loading…
         </div>
+      ) : !coursesQuery.data ? (
+        <div className="bg-white rounded-xl border border-bg-border">
+        <LoadError
+          what="the courses"
+          onRetry={() => void coursesQuery.refetch()}
+          retrying={coursesQuery.isFetching}
+        />
+        </div>
       ) : filtered.length === 0 ? (
         <div className="bg-white rounded-xl border border-bg-border p-16 text-center">
           <div className="w-16 h-16 rounded-2xl bg-bg-tertiary flex items-center justify-center mx-auto mb-4">
@@ -312,18 +321,15 @@ export default function Courses() {
         </div>
       )}
 
-      <CourseFormModal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        onSaved={handleSaved}
-        editing={editing}
-      />
+      {formOpen && (
+        <CourseFormModal
+          onClose={() => setFormOpen(false)}
+          onSaved={handleSaved}
+          editing={editing}
+        />
+      )}
 
-      <TopicManagerModal
-        open={!!topicsFor}
-        onClose={() => setTopicsFor(null)}
-        course={topicsFor}
-      />
+      {topicsFor && <TopicManagerModal onClose={() => setTopicsFor(null)} course={topicsFor} />}
     </div>
   );
 }
