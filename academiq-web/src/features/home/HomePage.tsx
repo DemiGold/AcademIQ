@@ -97,7 +97,9 @@ export default function HomePage() {
 
       <Section title="GPA">
         <List>
-          {semesters.isError && !semesters.data ? (
+          {semesters.isLoading ? (
+            <Row title="Loading your records" />
+          ) : semesters.isError && !semesters.data ? (
             <Row to="/gpa" title="We couldn't load your records" detail="Open GPA to try again" />
           ) : cgpa ? (
             <Row

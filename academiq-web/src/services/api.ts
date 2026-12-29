@@ -117,7 +117,7 @@ export async function fetchSemesters(): Promise<SemesterRecord[]> {
     .order("session_start")
     .order("semester")
     .order("level")
-    .order("position", { referencedTable: "student_course_results" });
+    .order("position", { referencedTable: "courses" });
   if (error) throw new Error(error.message);
   return data as unknown as SemesterRecord[];
 }

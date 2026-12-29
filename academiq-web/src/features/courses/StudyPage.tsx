@@ -383,7 +383,7 @@ export default function StudyPage() {
       {/* Mobile chapter sheet */}
       {sheetOpen && topics && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end"
+          className="fixed inset-0 !m-0 z-50 bg-black/50 backdrop-blur-sm flex items-end"
           onClick={() => setSheetOpen(false)}
         >
           <div

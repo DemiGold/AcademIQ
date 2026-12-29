@@ -50,7 +50,7 @@ export default function Sheet({ title, description, onClose, children }: Props) 
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 !m-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div
         ref={ref}
         tabIndex={-1}

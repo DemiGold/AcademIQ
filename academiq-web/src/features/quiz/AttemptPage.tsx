@@ -134,6 +134,7 @@ function Result({ attempt: a }: { attempt: Attempt }) {
 function Flagged({ ids, attempt }: { ids: string[]; attempt: Attempt }) {
   const [left, setLeft] = useState(ids);
   const [open, setOpen] = useState<string | null>(null);
+  const [reported, setReported] = useState(false);
   const numberOf = (id: string) => attempt.questions.findIndex((q) => q.id === id) + 1;
   const list = left.filter((id) => numberOf(id) > 0);
   if (list.length === 0) return null;
@@ -157,9 +158,12 @@ function Flagged({ ids, attempt }: { ids: string[]; attempt: Attempt }) {
         <ReportSheet
           questionId={open}
           onClose={() => {
+            // Taken off the list only now, so the thank-you message stays up.
+            if (reported) setLeft((l) => l.filter((id) => id !== open));
+            setReported(false);
             setOpen(null);
           }}
-          onReported={() => setLeft((l) => l.filter((id) => id !== open))}
+          onReported={() => setReported(true)}
         />
       )}
     </section>
