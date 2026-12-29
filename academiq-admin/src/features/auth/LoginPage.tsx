@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { GraduationCap, Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { supabase } from "../../services/supabase";
 import { useAuthStore } from "../../stores/authStore";
+import { resetIdleClock } from "../../hooks/useIdleTimeout";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -56,6 +57,7 @@ export default function LoginPage() {
         return;
       }
 
+      resetIdleClock();
       await refreshProfile();
       navigate("/overview", { replace: true });
     } catch {

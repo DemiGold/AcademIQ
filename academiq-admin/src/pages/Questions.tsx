@@ -1,321 +1,237 @@
-import { useState, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import LoadError from "../components/ui/LoadError";
+import { FormError, Pager, PageTitle, Pill } from "../components/ui/Kit";
+import { btn, btnPrimary, card, input, td, th } from "../lib/ui";
 import BulkUploadModal from "../features/questions/BulkUploadModal";
 import QuestionFormModal from "../features/questions/QuestionFormModal";
-import {
-  Plus,
-  Trash2,
-  Edit3,
-  Upload,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  FileText,
-  CheckCircle2,
-  Clock,
-  Gift,
-} from "lucide-react";
-import {
-  fetchCourses,
-  fetchTopics,
-  fetchQuestions,
-  deleteQuestion,
-  type QuestionRow,
-} from "../services/adminService";
-import LoadError from "../components/ui/LoadError";
+import { useDebounced } from "../hooks/useDebounced";
+import { downloadCsv, fetchAllRows } from "../lib/csv";
+import { deleteQuestion, fetchCourses, fetchQuestions, fetchTopics, type QuestionRow } from "../services/adminService";
+import { setQuestions } from "../services/platformService";
 
-const PAGE_SIZE = 20;
+const SIZE = 25;
 const LABELS = ["A", "B", "C", "D"];
 
 export default function Questions() {
   const qc = useQueryClient();
-  const [courseId, setCourseId] = useState<string>("");
-  const [topicId, setTopicId] = useState<string>("");
-  const [status, setStatus] = useState<"all" | "draft" | "published">("all");
-  const [page, setPage] = useState(1);
+  const [course, setCourse] = useState("");
+  const [filters, setFilters] = useState({ topicId: "", status: "all", only: "" });
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [form, setForm] = useState<{ editing: QuestionRow | null } | null>(null);
+  const [importing, setImporting] = useState(false);
 
-  // Modal state
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<QuestionRow | null>(null);
-  const [bulkOpen, setBulkOpen] = useState(false);
-
-  const coursesQuery = useQuery({
-    queryKey: ["courses"],
-    queryFn: fetchCourses,
-  });
-
-  if (!courseId && coursesQuery.data?.length) {
-    setCourseId(coursesQuery.data[0].id);
-  }
-
-  const topicsQuery = useQuery({
-    queryKey: ["topics", courseId],
-    queryFn: () => fetchTopics(courseId),
+  const courses = useQuery({ queryKey: ["courses"], queryFn: fetchCourses });
+  const courseId = course || courses.data?.[0]?.id || "";
+  const topics = useQuery({ queryKey: ["topics", courseId], queryFn: () => fetchTopics(courseId), enabled: !!courseId });
+  const query = { courseId, ...filters, search: useDebounced(search) };
+  const questions = useQuery({
+    queryKey: ["questions", query, page],
+    queryFn: () => fetchQuestions({ ...query, page, pageSize: SIZE }),
     enabled: !!courseId,
+    placeholderData: (previous) => previous,
   });
 
-  const questionsQuery = useQuery({
-    queryKey: ["questions", courseId, topicId, status, page],
-    queryFn: () =>
-      fetchQuestions({
-        courseId,
-        topicId: topicId || null,
-        status,
-        page,
-        pageSize: PAGE_SIZE,
-      }),
-    enabled: !!courseId,
-    placeholderData: (prev) => prev,
-  });
-
-  const deleteMut = useMutation({
-    mutationFn: (id: string) => deleteQuestion(id),
+  const refresh = () => {
+    for (const key of ["questions", "content-gaps", "question-counts", "course-topics", "question-report"]) void qc.invalidateQueries({ queryKey: [key] });
+  };
+  const change = useMutation({
+    mutationFn: (c: { status?: "draft" | "published"; is_free?: boolean }) => setQuestions(selected, c),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["questions"] });
-      qc.invalidateQueries({ queryKey: ["admin-stats"] });
+      setSelected([]);
+      refresh();
     },
-    onError: (e) => alert(`Delete failed: ${(e as Error).message}`),
+  });
+  const remove = useMutation({ mutationFn: deleteQuestion, onSuccess: refresh });
+  const exporting = useMutation({
+    mutationFn: async () => {
+      const rows = await fetchAllRows((limit, offset) => fetchQuestions({ ...query, page: offset / limit + 1, pageSize: limit }), 500);
+      // The same columns the import reads, so a file can be edited and added elsewhere.
+      downloadCsv(
+        `questions-${courses.data?.find((c) => c.id === courseId)?.code ?? ""}`,
+        rows.map((q) => ({
+          question_text: q.question_text,
+          optA: q.options[0],
+          optB: q.options[1],
+          optC: q.options[2],
+          optD: q.options[3],
+          correct_index: q.correct_index,
+          explanation: q.explanation,
+          academic_session: q.academic_session,
+          semester: q.semester,
+          institution: q.institution,
+          is_free: q.is_free,
+          status: q.status,
+          topic_name: q.topics?.name,
+        }))
+      );
+    },
   });
 
-  const handleDelete = (q: QuestionRow) => {
-    if (confirm(`Delete this question?\n\n"${q.question_text.slice(0, 80)}..."`)) {
-      deleteMut.mutate(q.id);
-    }
+  const reset = () => {
+    setPage(1);
+    setSelected([]);
   };
-
-  const handleAddNew = () => {
-    setEditing(null);
-    setFormOpen(true);
+  const filter = (f: Partial<typeof filters>) => {
+    setFilters((old) => ({ ...old, ...f }));
+    reset();
   };
-
-  const handleEdit = (q: QuestionRow) => {
-    setEditing(q);
-    setFormOpen(true);
-  };
-
-  const handleSaved = () => {
-    qc.invalidateQueries({ queryKey: ["questions"] });
-    qc.invalidateQueries({ queryKey: ["admin-stats"] });
-  };
-
-  const allRows = questionsQuery.data?.rows ?? [];
-  const total = questionsQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  const rows = useMemo(() => {
-    if (!search.trim()) return allRows;
-    const q = search.toLowerCase();
-    return allRows.filter((r) => r.question_text.toLowerCase().includes(q));
-  }, [allRows, search]);
-
-  const stats = useMemo(() => {
-    const published = allRows.filter((r) => r.status === "published").length;
-    const draft = allRows.filter((r) => r.status === "draft").length;
-    const free = allRows.filter((r) => r.is_free).length;
-    return { published, draft, free };
-  }, [allRows]);
+  const rows = questions.data?.rows ?? [];
+  const allSelected = rows.length > 0 && rows.every((q) => selected.includes(q.id));
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-text-primary">Question Bank</h2>
-          <p className="text-sm text-text-secondary mt-1">
-            Manage exam questions by course and topic.
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
-          <button
-            onClick={() => setBulkOpen(true)}
-            className="px-4 py-2.5 bg-white border border-bg-border text-text-primary rounded-lg text-sm font-semibold hover:bg-bg-tertiary transition flex items-center gap-2"
-          >
-            <Upload size={15} /> Bulk Upload
-          </button>
-          <button
-            onClick={handleAddNew}
-            className="px-4 py-2.5 bg-gradient-to-r from-[#1A5276] to-[#2E86C1] text-white rounded-lg text-sm font-semibold hover:opacity-95 transition flex items-center gap-2 shadow-sm shadow-blue-500/20"
-          >
-            <Plus size={15} /> Add Question
-          </button>
-        </div>
-      </div>
+      <PageTitle title="Questions" text={questions.data ? `${questions.data.total} match these filters` : undefined}>
+        <button className={btn} disabled={!questions.data?.total || exporting.isPending} onClick={() => exporting.mutate()}>
+          <Download size={16} /> {exporting.isPending ? "Exporting…" : "Export"}
+        </button>
+        <button className={btn} disabled={!courseId || !topics.data} onClick={() => setImporting(true)}>
+          <Upload size={16} /> Import CSV
+        </button>
+        <button className={btnPrimary} disabled={!courseId || !topics.data} onClick={() => setForm({ editing: null })}>
+          <Plus size={16} /> Add question
+        </button>
+      </PageTitle>
 
-      {/* Stats strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <MiniStat icon={FileText} label="Total" value={total} tone="brand" />
-        <MiniStat icon={CheckCircle2} label="Published" value={stats.published} tone="success" />
-        <MiniStat icon={Clock} label="Draft" value={stats.draft} tone="warning" />
-        <MiniStat icon={Gift} label="Free" value={stats.free} tone="accent" />
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white rounded-xl border border-bg-border p-3 flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-          <div className="relative flex-1">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
-            />
-            <input
-              type="text"
-              placeholder="Search questions…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-bg-border focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/10 text-sm transition"
-            />
-          </div>
-        </div>
-
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <input
+          className={`${input} sm:col-span-2 lg:col-span-1`}
+          type="search"
+          aria-label="Search questions"
+          placeholder="Search the question text"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            reset();
+          }}
+        />
         <select
+          className={input}
+          aria-label="Course"
           value={courseId}
           onChange={(e) => {
-            setCourseId(e.target.value);
-            setTopicId("");
-            setPage(1);
+            setCourse(e.target.value);
+            filter({ topicId: "" });
           }}
-          className="px-3 py-2 rounded-lg border border-bg-border focus:border-brand-primary focus:outline-none text-sm bg-white"
         >
-          {coursesQuery.data?.map((c) => (
+          {courses.data?.map((c) => (
             <option key={c.id} value={c.id}>
               {c.code}
             </option>
           ))}
         </select>
-
-        <select
-          value={topicId}
-          onChange={(e) => {
-            setTopicId(e.target.value);
-            setPage(1);
-          }}
-          disabled={!courseId}
-          className="px-3 py-2 rounded-lg border border-bg-border focus:border-brand-primary focus:outline-none text-sm bg-white disabled:opacity-50 max-w-[180px]"
-        >
-          <option value="">All topics</option>
-          {topicsQuery.data?.map((t) => (
+        <select className={input} aria-label="Chapter" value={filters.topicId} onChange={(e) => filter({ topicId: e.target.value })}>
+          <option value="">All chapters</option>
+          {topics.data?.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>
           ))}
         </select>
-
-        <div className="flex gap-1 bg-bg-tertiary p-1 rounded-lg">
-          {(["all", "published", "draft"] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => {
-                setStatus(s);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition ${
-                status === s
-                  ? "bg-white text-text-primary shadow-sm"
-                  : "text-text-secondary hover:text-text-primary"
-              }`}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
+        <select className={input} aria-label="Status" value={filters.status} onChange={(e) => filter({ status: e.target.value })}>
+          <option value="all">Any status</option>
+          <option value="published">Published</option>
+          <option value="draft">Draft</option>
+        </select>
+        <select className={input} aria-label="Only show" value={filters.only} onChange={(e) => filter({ only: e.target.value })}>
+          <option value="">Everything</option>
+          <option value="free">Free questions</option>
+          <option value="no_topic">Without a chapter</option>
+          <option value="no_explanation">Without an explanation</option>
+        </select>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-xl border border-bg-border overflow-hidden">
-        {questionsQuery.isLoading ? (
-          <div className="p-16 text-center text-text-muted text-sm">Loading…</div>
-        ) : !questionsQuery.data ? (
-          <LoadError
-            what="the questions"
-            onRetry={() => void questionsQuery.refetch()}
-            retrying={questionsQuery.isFetching}
-          />
+      {selected.length > 0 && (
+        <div className={`${card} p-3 flex items-center gap-2 flex-wrap`}>
+          <span className="text-sm font-semibold text-text-primary mr-2">{selected.length} selected</span>
+          <button className={btn} disabled={change.isPending} onClick={() => change.mutate({ status: "published" })}>
+            Publish
+          </button>
+          <button className={btn} disabled={change.isPending} onClick={() => change.mutate({ status: "draft" })}>
+            Unpublish
+          </button>
+          <button className={btn} disabled={change.isPending} onClick={() => change.mutate({ is_free: true })}>
+            Make free
+          </button>
+          <button className={btn} disabled={change.isPending} onClick={() => change.mutate({ is_free: false })}>
+            Make premium
+          </button>
+          <button className={btn} onClick={() => setSelected([])}>
+            Clear
+          </button>
+        </div>
+      )}
+      <FormError error={change.error ?? remove.error ?? exporting.error} />
+
+      <div className={`${card} overflow-x-auto ${questions.isPlaceholderData ? "opacity-60" : ""}`}>
+        {courses.isError && !courses.data ? (
+          <LoadError what="the courses" onRetry={() => void courses.refetch()} retrying={courses.isFetching} />
+        ) : courses.data?.length === 0 ? (
+          <p className="p-10 text-center text-sm text-text-secondary">Add a course first.</p>
+        ) : questions.isError && !questions.data ? (
+          <LoadError what="the questions" onRetry={() => void questions.refetch()} retrying={questions.isFetching} />
+        ) : !questions.data ? (
+          <p className="p-10 text-center text-sm text-text-secondary">Loading…</p>
         ) : rows.length === 0 ? (
-          <EmptyState hasFilters={!!search || !!topicId || status !== "all"} />
+          <p className="p-10 text-center text-sm text-text-secondary">No questions match.</p>
         ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-xs font-semibold text-text-muted uppercase tracking-wider border-b border-bg-border bg-bg-primary/40">
-                <th className="px-5 py-3 w-12">#</th>
-                <th className="px-5 py-3">Question</th>
-                <th className="px-5 py-3 w-32">Topic</th>
-                <th className="px-5 py-3 w-28">Status</th>
-                <th className="px-5 py-3 w-20">Free</th>
-                <th className="px-5 py-3 w-24 text-right"></th>
+          <table className="w-full min-w-[760px]">
+            <thead className="border-b border-bg-border">
+              <tr>
+                <th className={`${th} w-10`}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select every question on this page"
+                    className="w-4 h-4 accent-brand-primary"
+                    checked={allSelected}
+                    onChange={() => setSelected(allSelected ? [] : rows.map((q) => q.id))}
+                  />
+                </th>
+                <th className={th}>Question</th>
+                <th className={th}>Chapter</th>
+                <th className={th}>Status</th>
+                <th className={th} />
               </tr>
             </thead>
-            <tbody>
-              {rows.map((q, i) => (
-                <tr
-                  key={q.id}
-                  className="border-b border-bg-border last:border-0 hover:bg-bg-primary/30 transition group"
-                >
-                  <td className="px-5 py-4 text-xs font-medium text-text-muted align-top pt-5">
-                    {(page - 1) * PAGE_SIZE + i + 1}
+            <tbody className="divide-y divide-bg-border">
+              {rows.map((q) => (
+                <tr key={q.id}>
+                  <td className={td}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${q.question_text.slice(0, 40)}`}
+                      className="w-4 h-4 accent-brand-primary"
+                      checked={selected.includes(q.id)}
+                      onChange={() => setSelected((s) => (s.includes(q.id) ? s.filter((id) => id !== q.id) : [...s, q.id]))}
+                    />
                   </td>
-                  <td className="px-5 py-4">
-                    <div className="text-sm font-medium text-text-primary leading-relaxed line-clamp-2">
-                      {q.question_text}
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-2 text-xs">
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-brand-success/10 text-brand-success font-bold">
-                        {LABELS[q.correct_index]}
-                      </span>
-                      <span className="text-text-muted truncate max-w-md">
-                        {q.options[q.correct_index]}
-                      </span>
+                  <td className={td}>
+                    <div className="line-clamp-2">{q.question_text}</div>
+                    <div className="text-xs text-text-secondary mt-1 line-clamp-1">
+                      {LABELS[q.correct_index]}. {q.options[q.correct_index]}
                     </div>
                   </td>
-                  <td className="px-5 py-4 text-xs text-text-secondary align-top pt-5">
-                    {q.topics?.name ?? (
-                      <span className="text-text-muted italic">—</span>
-                    )}
+                  <td className={`${td} text-text-secondary max-w-[200px]`}>{q.topics?.name ?? "None"}</td>
+                  <td className={td}>
+                    <div className="flex gap-1 flex-wrap">
+                      <Pill tone={q.status === "published" ? "good" : "wait"}>{q.status === "published" ? "Published" : "Draft"}</Pill>
+                      {q.is_free && <Pill tone="info">Free</Pill>}
+                    </div>
                   </td>
-                  <td className="px-5 py-4 align-top pt-5">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
-                        q.status === "published"
-                          ? "bg-brand-success/10 text-brand-success"
-                          : "bg-brand-warning/10 text-amber-700"
-                      }`}
+                  <td className={`${td} whitespace-nowrap text-right`}>
+                    <button className="p-2 rounded-lg hover:bg-bg-tertiary text-text-secondary" aria-label="Edit question" onClick={() => setForm({ editing: q })}>
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      className="p-2 rounded-lg hover:bg-red-50 text-red-600"
+                      aria-label="Delete question"
+                      onClick={() => confirm(`Delete this question?\n\n"${q.question_text.slice(0, 100)}"`) && remove.mutate(q.id)}
                     >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          q.status === "published"
-                            ? "bg-brand-success"
-                            : "bg-brand-warning"
-                        }`}
-                      />
-                      {q.status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 align-top pt-5">
-                    {q.is_free ? (
-                      <span className="inline-flex px-2 py-0.5 rounded-full bg-brand-accent/10 text-amber-700 text-xs font-bold">
-                        FREE
-                      </span>
-                    ) : (
-                      <span className="text-xs text-text-muted">—</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-4 text-right align-top pt-5">
-                    <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition">
-                      <button
-                        onClick={() => handleEdit(q)}
-                        className="p-2 rounded-lg hover:bg-brand-primary/10 text-text-secondary hover:text-brand-primary transition"
-                        title="Edit"
-                      >
-                        <Edit3 size={15} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(q)}
-                        className="p-2 rounded-lg hover:bg-red-50 text-text-secondary hover:text-red-500 transition"
-                        title="Delete"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                      <Trash2 size={16} />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -323,111 +239,20 @@ export default function Questions() {
           </table>
         )}
       </div>
-
-      {/* Pagination */}
-      {total > PAGE_SIZE && (
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-text-muted">
-            Showing <span className="font-semibold text-text-secondary">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)}</span> of{" "}
-            <span className="font-semibold text-text-secondary">{total}</span>
-          </p>
-          <div className="flex gap-1">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="px-3 py-1.5 rounded-lg border border-bg-border text-sm text-text-secondary disabled:opacity-40 hover:bg-bg-tertiary transition flex items-center gap-1"
-            >
-              <ChevronLeft size={14} /> Prev
-            </button>
-            <span className="px-3 py-1.5 text-sm text-text-secondary font-medium">
-              {page} / {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="px-3 py-1.5 rounded-lg border border-bg-border text-sm text-text-secondary disabled:opacity-40 hover:bg-bg-tertiary transition flex items-center gap-1"
-            >
-              Next <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Modals */}
-      {formOpen && (
-        <QuestionFormModal
-          onClose={() => setFormOpen(false)}
-          onSaved={handleSaved}
-          courseId={courseId}
-          topics={topicsQuery.data ?? []}
-          editing={editing}
-        />
-      )}
-
-      <BulkUploadModal
-        open={bulkOpen}
-        onClose={() => setBulkOpen(false)}
-        onSaved={handleSaved}
-        courseId={courseId}
-        topics={topicsQuery.data ?? []}
+      <Pager
+        page={page}
+        size={SIZE}
+        total={questions.data?.total ?? 0}
+        onPage={(p) => {
+          setPage(p);
+          setSelected([]);
+        }}
       />
-    </div>
-  );
-}
 
-/* --- Small helpers --- */
-
-function MiniStat({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: React.ElementType;
-  label: string;
-  value: number;
-  tone: "brand" | "success" | "warning" | "accent";
-}) {
-  const tones: Record<string, string> = {
-    brand: "bg-brand-primary/10 text-brand-primary",
-    success: "bg-brand-success/10 text-brand-success",
-    warning: "bg-brand-warning/10 text-amber-600",
-    accent: "bg-brand-accent/10 text-amber-700",
-  };
-
-  return (
-    <div className="bg-white border border-bg-border rounded-xl p-4 flex items-center gap-3">
-      <div
-        className={`w-10 h-10 rounded-lg flex items-center justify-center ${tones[tone]}`}
-      >
-        <Icon size={18} />
-      </div>
-      <div>
-        <div className="text-xs font-semibold text-text-muted uppercase tracking-wide">
-          {label}
-        </div>
-        <div className="text-xl font-bold text-text-primary leading-tight">
-          {value}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({ hasFilters }: { hasFilters: boolean }) {
-  return (
-    <div className="p-16 text-center">
-      <div className="w-16 h-16 rounded-2xl bg-bg-tertiary flex items-center justify-center mx-auto mb-4">
-        <FileText size={24} className="text-text-muted" />
-      </div>
-      <h3 className="text-sm font-semibold text-text-primary mb-1">
-        {hasFilters ? "No matching questions" : "No questions yet"}
-      </h3>
-      <p className="text-xs text-text-secondary max-w-xs mx-auto">
-        {hasFilters
-          ? "Try changing your filters or search terms."
-          : "Click 'Add Question' or 'Bulk Upload' to start building your question bank."}
-      </p>
+      {form && (
+        <QuestionFormModal editing={form.editing} courseId={courseId} topics={topics.data ?? []} onClose={() => setForm(null)} onSaved={refresh} />
+      )}
+      <BulkUploadModal open={importing} courseId={courseId} topics={topics.data ?? []} onClose={() => setImporting(false)} onSaved={refresh} />
     </div>
   );
 }

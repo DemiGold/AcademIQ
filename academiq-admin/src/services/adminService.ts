@@ -103,7 +103,6 @@ export interface TopicOption {
   id: string;
   name: string;
   course_id: string;
-  summary: string | null;
 }
 
 export interface QuestionRow {
@@ -127,7 +126,10 @@ export interface QuestionRow {
 export interface QuestionFilters {
   courseId: string;
   topicId?: string | null;
-  status?: "all" | "draft" | "published";
+  status?: string;
+  search?: string;
+  /** "free", "no_topic" or "no_explanation". */
+  only?: string;
   page?: number;
   pageSize?: number;
 }
@@ -149,9 +151,9 @@ export async function fetchCourses(): Promise<CourseOption[]> {
 export async function fetchTopics(courseId: string): Promise<TopicOption[]> {
   const { data, error } = await supabase
     .from("topics")
-    .select("id, name, course_id, summary")
+    .select("id, name, course_id")
     .eq("course_id", courseId)
-    .order("name");
+    .order("position");
   if (error) throw new Error(error.message);
   return data as TopicOption[];
 }
@@ -179,8 +181,16 @@ export async function fetchQuestions(
     query = query.eq("status", filters.status);
   }
 
+  const words = filters.search?.trim();
+  // % and _ would otherwise match anything.
+  if (words) query = query.ilike("question_text", `%${words.replace(/[\\%_]/g, "\\$&")}%`);
+  if (filters.only === "free") query = query.eq("is_free", true);
+  if (filters.only === "no_topic") query = query.is("topic_id", null);
+  if (filters.only === "no_explanation") query = query.or("explanation.is.null,explanation.eq.");
+
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
+    .order("id")
     .range(from, to);
 
   if (error) throw new Error(error.message);
@@ -192,7 +202,7 @@ export async function deleteQuestion(id: string): Promise<void> {
   if (error) {
     if (error.code === "23503") {
       throw new Error(
-        "This question has already been answered by students and can't be deleted. Set it to 'Draft' instead to hide it from future exams."
+        "Students have already answered or reported this question, so it can't be deleted. Set it to Draft to hide it from new quizzes."
       );
     }
     throw new Error(error.message);
@@ -215,7 +225,7 @@ export interface QuestionPayload {
 
 export async function createQuestion(payload: QuestionPayload): Promise<void> {
   const { error } = await supabase.from("questions").insert([payload]);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.code === "23505" ? "This course already has the same question." : error.message);
 }
 
 export async function updateQuestion(
@@ -223,60 +233,7 @@ export async function updateQuestion(
   payload: Partial<QuestionPayload>
 ): Promise<void> {
   const { error } = await supabase.from("questions").update(payload).eq("id", id);
-  if (error) throw new Error(error.message);
-}
-
-export interface CourseRow {
-  id: string;
-  code: string;
-  name: string;
-  is_active: boolean;
-  target_faculties: string[];
-  created_at: string;
-  question_count?: number;
-}
-
-export async function fetchAllCourses(): Promise<CourseRow[]> {
-  const { data, error } = await supabase
-    .from("courses")
-    .select("id, code, name, is_active, target_faculties, created_at")
-    .order("code");
-  if (error) throw new Error(error.message);
-  return data as CourseRow[];
-}
-
-export async function createCourse(
-  code: string,
-  name: string,
-  target_faculties: string[] = []
-): Promise<void> {
-  const { error } = await supabase
-    .from("courses")
-    .insert([
-      {
-        code: code.trim().toUpperCase(),
-        name: name.trim(),
-        target_faculties,
-      },
-    ]);
-  if (error) throw new Error(error.message);
-}
-
-export async function updateCourse(
-  id: string,
-  patch: { code?: string; name?: string; target_faculties?: string[] }
-): Promise<void> {
-  const normalized: {
-    code?: string;
-    name?: string;
-    target_faculties?: string[];
-  } = {};
-  if (patch.code !== undefined) normalized.code = patch.code.trim().toUpperCase();
-  if (patch.name !== undefined) normalized.name = patch.name.trim();
-  if (patch.target_faculties !== undefined)
-    normalized.target_faculties = patch.target_faculties;
-  const { error } = await supabase.from("courses").update(normalized).eq("id", id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.code === "23505" ? "This course already has the same question." : error.message);
 }
 
 export async function toggleCourseActive(id: string, isActive: boolean): Promise<void> {
@@ -300,44 +257,9 @@ export async function deleteCourse(id: string): Promise<void> {
 }
 
 export async function fetchQuestionCountsByCourse(): Promise<Record<string, number>> {
-  try {
-    const { data, error } = await supabase.rpc("admin_question_counts");
-    if (error) throw error;
-    const payload = data as { by_course: Record<string, number> };
-    return payload.by_course ?? {};
-  } catch (err) {
-    console.warn("admin_question_counts failed, falling back:", err);
-    const { data, error } = await supabase.from("questions").select("course_id");
-    if (error) throw new Error(error.message);
-    const counts: Record<string, number> = {};
-    for (const row of data ?? []) {
-      const cid = (row as { course_id: string }).course_id;
-      counts[cid] = (counts[cid] ?? 0) + 1;
-    }
-    return counts;
-  }
-}
-
-export async function fetchQuestionCountsByTopic(): Promise<Record<string, number>> {
-  try {
-    const { data, error } = await supabase.rpc("admin_question_counts");
-    if (error) throw error;
-    const payload = data as { by_topic: Record<string, number> };
-    return payload.by_topic ?? {};
-  } catch (err) {
-    console.warn("admin_question_counts failed, falling back:", err);
-    const { data, error } = await supabase
-      .from("questions")
-      .select("topic_id")
-      .not("topic_id", "is", null);
-    if (error) throw new Error(error.message);
-    const counts: Record<string, number> = {};
-    for (const row of data ?? []) {
-      const tid = (row as { topic_id: string | null }).topic_id;
-      if (tid) counts[tid] = (counts[tid] ?? 0) + 1;
-    }
-    return counts;
-  }
+  const { data, error } = await supabase.rpc("admin_question_counts");
+  if (error) throw new Error(error.message);
+  return (data as { by_course: Record<string, number> }).by_course;
 }
 
 // ============================================
@@ -366,52 +288,6 @@ export async function deleteTopic(id: string): Promise<void> {
 // ============================================
 // ADMIN USERS
 // ============================================
-export interface AdminUserRow {
-  id: string;
-  email: string | null;
-  username: string | null;
-  full_name: string | null;
-  phone: string | null;
-  student_id: string | null;
-  department: string | null;
-  academic_year: string | null;
-  faculty: string | null;
-  role: "student" | "super_admin";
-  premium_expires_at: string | null;
-  created_at: string;
-}
-
-export interface AdminUserListResult {
-  total: number;
-  rows: AdminUserRow[];
-}
-
-export async function fetchAdminUsers(
-  search: string = "",
-  limit = 50,
-  offset = 0
-): Promise<AdminUserListResult> {
-  const { data, error } = await supabase.rpc("admin_list_users", {
-    p_search: search || null,
-    p_limit: limit,
-    p_offset: offset,
-  });
-  if (error) throw new Error(error.message);
-  return data as AdminUserListResult;
-}
-
-export async function adminSetPremium(
-  userId: string,
-  expiresAt: string | null
-): Promise<string | null> {
-  const { data, error } = await supabase.rpc("admin_set_premium", {
-    p_user_id: userId,
-    p_expires_at: expiresAt,
-  });
-  if (error) throw new Error(error.message);
-  return data as string | null;
-}
-
 export async function adminUpdateUsername(userId: string, username: string): Promise<void> {
   const { error } = await supabase.rpc("admin_update_username", {
     p_user_id: userId,

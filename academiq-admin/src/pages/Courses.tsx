@@ -1,372 +1,152 @@
-import { useMemo, useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Plus,
-  Edit3,
-  Trash2,
-  BookOpen,
-  Eye,
-  EyeOff,
-  FileText,
-  Search,
-  Layers,
-} from "lucide-react";
-import {
-  fetchAllCourses,
-  fetchQuestionCountsByCourse,
-  toggleCourseActive,
-  deleteCourse,
-  type CourseRow,
-} from "../services/adminService";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import LoadError from "../components/ui/LoadError";
+import { FormError, PageTitle, Pill } from "../components/ui/Kit";
+import { btn, btnPrimary, card, input, td, th } from "../lib/ui";
 import CourseFormModal from "../features/courses/CourseFormModal";
-import TopicManagerModal from "../features/courses/TopicManagerModal";
+import { deleteCourse, fetchQuestionCountsByCourse, toggleCourseActive } from "../services/adminService";
+import { fetchAllCourses, fetchContentGaps, type ContentGap, type CourseRow } from "../services/platformService";
 
-const FACULTIES = ["Science", "Management Sciences", "Engineering"] as const;
-const FACULTY_ABBR: Record<string, string> = {
-  Science: "SCI",
-  "Management Sciences": "MS",
-  Engineering: "ENGR",
-};
+/** The landing page promises free questions, so fewer than this is worth a warning. */
+const FREE_QUESTIONS = 10;
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function gaps(g: ContentGap | undefined): string[] {
+  if (!g) return [];
+  return [
+    g.not_placed && "No level or semester",
+    g.no_units && "No units",
+    g.topics_without_notes > 0 && count(g.topics_without_notes, "chapter without notes", "chapters without notes"),
+    g.drafts > 0 && count(g.drafts, "draft question", "draft questions"),
+    g.no_topic > 0 && count(g.no_topic, "question without a chapter", "questions without a chapter"),
+    g.no_explanation > 0 && `${g.no_explanation} without an explanation`,
+    g.free_questions < FREE_QUESTIONS && count(g.free_questions, "free question only", "free questions only"),
+  ].filter((x): x is string => !!x);
+}
 
 export default function Courses() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "active" | "hidden">("all");
+  const [show, setShow] = useState("all");
+  const [form, setForm] = useState<{ editing: CourseRow | null } | null>(null);
+  const courses = useQuery({ queryKey: ["all-courses"], queryFn: fetchAllCourses });
+  const counts = useQuery({ queryKey: ["question-counts"], queryFn: fetchQuestionCountsByCourse });
+  const content = useQuery({ queryKey: ["content-gaps"], queryFn: fetchContentGaps });
 
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<CourseRow | null>(null);
-  const [topicsFor, setTopicsFor] = useState<CourseRow | null>(null);
+  const refresh = () => {
+    for (const key of ["all-courses", "courses", "content-gaps", "question-counts", "admin-stats"]) void qc.invalidateQueries({ queryKey: [key] });
+  };
+  const toggle = useMutation({ mutationFn: (c: CourseRow) => toggleCourseActive(c.id, c.is_active), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: deleteCourse, onSuccess: refresh });
 
-  const coursesQuery = useQuery({
-    queryKey: ["all-courses"],
-    queryFn: fetchAllCourses,
+  const term = search.trim().toLowerCase();
+  const rows = courses.data?.filter((c) => {
+    const missing = gaps(content.data?.find((g) => g.id === c.id));
+    return (
+      `${c.code} ${c.name}`.toLowerCase().includes(term) &&
+      (show === "all" || (show === "visible" && c.is_active) || (show === "hidden" && !c.is_active) || (show === "gaps" && missing.length > 0))
+    );
   });
 
-  const countsQuery = useQuery({
-    queryKey: ["question-counts"],
-    queryFn: fetchQuestionCountsByCourse,
-  });
-
-  const toggleMut = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      toggleCourseActive(id, isActive),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["all-courses"] });
-      qc.invalidateQueries({ queryKey: ["courses"] });
-      qc.invalidateQueries({ queryKey: ["admin-stats"] });
-    },
-    onError: (e) => alert(`Toggle failed: ${(e as Error).message}`),
-  });
-
-  const deleteMut = useMutation({
-    mutationFn: (id: string) => deleteCourse(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["all-courses"] });
-      qc.invalidateQueries({ queryKey: ["courses"] });
-      qc.invalidateQueries({ queryKey: ["question-counts"] });
-      qc.invalidateQueries({ queryKey: ["admin-stats"] });
-    },
-    onError: (e) => alert(`Delete failed: ${(e as Error).message}`),
-  });
-
-  const handleDelete = (course: CourseRow, questionCount: number) => {
-    const warning =
-      questionCount > 0
-        ? `⚠️ "${course.code}" has ${questionCount} questions.\n\nDeleting the course will ALSO delete ALL its questions and topics.\n\nThis cannot be undone. Continue?`
-        : `Delete course "${course.code} — ${course.name}"?`;
-
-    if (confirm(warning)) {
-      deleteMut.mutate(course.id);
+  const confirmToggle = (c: CourseRow) => {
+    if (!c.is_active && c.offerings.length === 0) {
+      alert("Choose a level and semester for this course first (Edit).");
+      return;
     }
+    if (!c.is_active || confirm(`Hide ${c.code} from students?`)) toggle.mutate(c);
   };
-
-  const handleAddNew = () => {
-    setEditing(null);
-    setFormOpen(true);
+  const confirmDelete = (c: CourseRow) => {
+    const n = counts.data?.[c.id];
+    if (confirm(`Delete ${c.code}?\n\nThis also deletes its chapters, notes and ${n ?? "all its"} questions. It can't be undone. To keep them, hide the course instead.`))
+      remove.mutate(c.id);
   };
-
-  const handleEdit = (course: CourseRow) => {
-    setEditing(course);
-    setFormOpen(true);
-  };
-
-  const handleSaved = () => {
-    qc.invalidateQueries({ queryKey: ["all-courses"] });
-    qc.invalidateQueries({ queryKey: ["courses"] });
-    qc.invalidateQueries({ queryKey: ["admin-stats"] });
-  };
-
-  const courses = coursesQuery.data ?? [];
-  const counts = countsQuery.data ?? {};
-
-  const filtered = useMemo(() => {
-    let list = courses;
-    if (filter === "active") list = list.filter((c) => c.is_active);
-    if (filter === "hidden") list = list.filter((c) => !c.is_active);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (c) =>
-          c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)
-      );
-    }
-    return list;
-  }, [courses, filter, search]);
-
-  const totalQuestions = useMemo(
-    () => Object.values(counts).reduce((a, b) => a + b, 0),
-    [counts]
-  );
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-text-primary">Courses</h2>
-          <p className="text-sm text-text-secondary mt-1">
-            Manage the courses visible to students in the mobile app.
-          </p>
-        </div>
-        <button
-          onClick={handleAddNew}
-          className="px-4 py-2.5 bg-gradient-to-r from-[#1A5276] to-[#2E86C1] text-white rounded-lg text-sm font-semibold hover:opacity-95 transition flex items-center gap-2 shadow-sm shadow-blue-500/20 shrink-0"
-        >
-          <Plus size={15} /> Add Course
+      <PageTitle title="Courses" text="What students can study, and who sees it.">
+        <button className={btnPrimary} onClick={() => setForm({ editing: null })}>
+          <Plus size={16} /> Add course
         </button>
+      </PageTitle>
+      <div className="flex gap-2 flex-wrap">
+        <input className={`${input} flex-1 min-w-[200px]`} type="search" aria-label="Search courses" placeholder="Search by code or title" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className={`${input} !w-auto`} aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}>
+          <option value="all">All courses</option>
+          <option value="visible">Visible</option>
+          <option value="hidden">Hidden</option>
+          <option value="gaps">Needs work</option>
+        </select>
       </div>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <MiniStat icon={BookOpen} label="Total Courses" value={courses.length} tone="brand" />
-        <MiniStat
-          icon={Eye}
-          label="Active"
-          value={courses.filter((c) => c.is_active).length}
-          tone="success"
-        />
-        <MiniStat
-          icon={EyeOff}
-          label="Hidden"
-          value={courses.filter((c) => !c.is_active).length}
-          tone="warning"
-        />
-        <MiniStat icon={FileText} label="Total Questions" value={totalQuestions} tone="accent" />
+      <FormError error={toggle.error ?? remove.error} />
+      <div className={`${card} overflow-x-auto`}>
+        {courses.isLoading ? (
+          <p className="p-10 text-center text-sm text-text-secondary">Loading…</p>
+        ) : !rows ? (
+          <LoadError what="the courses" onRetry={() => void courses.refetch()} retrying={courses.isFetching} />
+        ) : rows.length === 0 ? (
+          <p className="p-10 text-center text-sm text-text-secondary">No courses match.</p>
+        ) : (
+          <table className="w-full min-w-[820px]">
+            <thead className="border-b border-bg-border">
+              <tr>
+                <th className={th}>Course</th>
+                <th className={th}>Offered to</th>
+                <th className={th}>Units</th>
+                <th className={th}>Questions</th>
+                <th className={th}>Needs work</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-bg-border">
+              {rows.map((c) => {
+                const missing = gaps(content.data?.find((g) => g.id === c.id));
+                return (
+                  <tr key={c.id}>
+                    <td className={td}>
+                      <div className="font-semibold flex items-center gap-2">
+                        {c.code} {!c.is_active && <Pill>Hidden</Pill>}
+                      </div>
+                      <div className="text-text-secondary">{c.name}</div>
+                    </td>
+                    <td className={`${td} min-w-[150px]`}>
+                      {c.offerings.length === 0
+                        ? "Nobody yet"
+                        : [...c.offerings]
+                            .sort((a, b) => a.level - b.level || a.semester - b.semester)
+                            .map((o) => `${o.level} Level ${o.semester === 1 ? "first" : "second"}`)
+                            .join(", ")}
+                      <div className="text-xs text-text-secondary">{c.target_faculties?.length ? c.target_faculties.join(", ") : "All faculties"}</div>
+                    </td>
+                    <td className={td}>{c.credit_units ?? "-"}</td>
+                    <td className={td}>{counts.data ? counts.data[c.id] ?? 0 : "-"}</td>
+                    <td className={`${td} text-xs text-text-secondary`}>{content.data ? missing.join(". ") || "Nothing" : "-"}</td>
+                    <td className={`${td} whitespace-nowrap text-right`}>
+                      <div className="inline-flex gap-1.5">
+                        <Link className={btn} to={`/courses/${c.id}`}>
+                          Chapters
+                        </Link>
+                        <button className={btn} onClick={() => confirmToggle(c)} disabled={toggle.isPending}>
+                          {c.is_active ? "Hide" : "Show"}
+                        </button>
+                        <button className={btn} aria-label={`Edit ${c.code}`} onClick={() => setForm({ editing: c })}>
+                          <Pencil size={16} />
+                        </button>
+                        <button className={`${btn} !text-red-600`} aria-label={`Delete ${c.code}`} onClick={() => confirmDelete(c)} disabled={remove.isPending}>
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
-
-      <div className="bg-white rounded-xl border border-bg-border p-3 flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[240px]">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
-          />
-          <input
-            type="text"
-            placeholder="Search by code or name…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-bg-border focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/10 text-sm transition"
-          />
-        </div>
-
-        <div className="flex gap-1 bg-bg-tertiary p-1 rounded-lg">
-          {(["all", "active", "hidden"] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition ${
-                filter === f
-                  ? "bg-white text-text-primary shadow-sm"
-                  : "text-text-secondary hover:text-text-primary"
-              }`}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {coursesQuery.isLoading ? (
-        <div className="bg-white rounded-xl border border-bg-border p-16 text-center text-text-muted text-sm">
-          Loading…
-        </div>
-      ) : !coursesQuery.data ? (
-        <div className="bg-white rounded-xl border border-bg-border">
-        <LoadError
-          what="the courses"
-          onRetry={() => void coursesQuery.refetch()}
-          retrying={coursesQuery.isFetching}
-        />
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="bg-white rounded-xl border border-bg-border p-16 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-bg-tertiary flex items-center justify-center mx-auto mb-4">
-            <BookOpen size={24} className="text-text-muted" />
-          </div>
-          <h3 className="text-sm font-semibold text-text-primary mb-1">
-            {courses.length === 0 ? "No courses yet" : "No matching courses"}
-          </h3>
-          <p className="text-xs text-text-secondary max-w-xs mx-auto">
-            {courses.length === 0
-              ? "Click 'Add Course' to create your first course."
-              : "Try adjusting your search or filter."}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((course) => {
-            const qCount = counts[course.id] ?? 0;
-            const targets = course.target_faculties ?? [];
-            const isUniversal =
-              targets.length === 0 || targets.length === FACULTIES.length;
-            return (
-              <div
-                key={course.id}
-                className={`bg-white rounded-xl border p-5 transition group hover:shadow-md ${
-                  course.is_active ? "border-bg-border" : "border-dashed border-bg-border opacity-75"
-                }`}
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <h3 className="text-lg font-bold text-text-primary truncate">
-                        {course.code}
-                      </h3>
-                      {course.is_active ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-brand-success/10 text-brand-success text-[10px] font-bold uppercase">
-                          Active
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted text-[10px] font-bold uppercase">
-                          Hidden
-                        </span>
-                      )}
-                      {isUniversal ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px] font-bold uppercase">
-                          All
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold uppercase">
-                          {targets.map((f) => FACULTY_ABBR[f] ?? f).join(" + ")}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-text-secondary line-clamp-2">
-                      {course.name}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 text-xs text-text-muted border-t border-bg-border pt-3 mb-3">
-                  <span className="inline-flex items-center gap-1">
-                    <FileText size={12} />
-                    {qCount} {qCount === 1 ? "question" : "questions"}
-                  </span>
-                  <span className="text-text-muted">·</span>
-                  <span>
-                    {new Date(course.created_at).toLocaleDateString("en-NG", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setTopicsFor(course)}
-                    className="px-3 py-2 rounded-lg border border-bg-border text-text-secondary hover:bg-brand-primary/10 hover:border-brand-primary/30 hover:text-brand-primary text-xs font-semibold transition flex items-center justify-center gap-1.5"
-                    title="Manage topics"
-                  >
-                    <Layers size={13} />
-                  </button>
-                  <button
-                    onClick={() => handleEdit(course)}
-                    className="flex-1 px-3 py-2 rounded-lg border border-bg-border text-text-secondary hover:bg-bg-tertiary text-xs font-semibold transition flex items-center justify-center gap-1.5"
-                  >
-                    <Edit3 size={13} /> Edit
-                  </button>
-                  <button
-                    onClick={() =>
-                      toggleMut.mutate({ id: course.id, isActive: course.is_active })
-                    }
-                    disabled={toggleMut.isPending}
-                    className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                      course.is_active
-                        ? "border border-bg-border text-text-secondary hover:bg-amber-50 hover:border-amber-200 hover:text-amber-700"
-                        : "border border-bg-border text-text-secondary hover:bg-green-50 hover:border-green-200 hover:text-green-700"
-                    } disabled:opacity-50`}
-                  >
-                    {course.is_active ? (
-                      <>
-                        <EyeOff size={13} /> Hide
-                      </>
-                    ) : (
-                      <>
-                        <Eye size={13} /> Show
-                      </>
-                    )}
-                  </button>
-                  <button
-                    onClick={() => handleDelete(course, qCount)}
-                    disabled={deleteMut.isPending}
-                    className="p-2 rounded-lg border border-bg-border text-text-secondary hover:bg-red-50 hover:border-red-200 hover:text-red-500 transition disabled:opacity-50"
-                    title="Delete"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {formOpen && (
-        <CourseFormModal
-          onClose={() => setFormOpen(false)}
-          onSaved={handleSaved}
-          editing={editing}
-        />
-      )}
-
-      {topicsFor && <TopicManagerModal onClose={() => setTopicsFor(null)} course={topicsFor} />}
-    </div>
-  );
-}
-
-function MiniStat({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: React.ElementType;
-  label: string;
-  value: number;
-  tone: "brand" | "success" | "warning" | "accent";
-}) {
-  const tones: Record<string, string> = {
-    brand: "bg-brand-primary/10 text-brand-primary",
-    success: "bg-brand-success/10 text-brand-success",
-    warning: "bg-brand-warning/10 text-amber-600",
-    accent: "bg-brand-accent/10 text-amber-700",
-  };
-
-  return (
-    <div className="bg-white border border-bg-border rounded-xl p-4 flex items-center gap-3">
-      <div
-        className={`w-10 h-10 rounded-lg flex items-center justify-center ${tones[tone]}`}
-      >
-        <Icon size={18} />
-      </div>
-      <div>
-        <div className="text-xs font-semibold text-text-muted uppercase tracking-wide">
-          {label}
-        </div>
-        <div className="text-xl font-bold text-text-primary leading-tight">
-          {value}
-        </div>
-      </div>
+      {form && <CourseFormModal editing={form.editing} onClose={() => setForm(null)} onSaved={refresh} />}
     </div>
   );
 }

@@ -307,7 +307,7 @@ function AttemptDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex justify-end"
+      className="fixed inset-0 !m-0 bg-black/40 backdrop-blur-sm z-50 flex justify-end"
       onClick={onClose}
     >
       <div

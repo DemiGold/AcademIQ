@@ -1,7 +1,7 @@
 import { useState, useRef, type FormEvent } from "react";
 import Papa from "papaparse";
 import { X, FileSpreadsheet, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "../../services/supabase";
+import { importQuestions } from "../../services/platformService";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import type { TopicOption } from "../../services/adminService";
 
@@ -40,7 +40,7 @@ const REQUIRED_COLUMNS = [
   "correct_index",
 ];
 
-const BATCH_SIZE = 200;
+const MAX_ROWS = 2000;
 
 const SAMPLE_CSV = `question_text,optA,optB,optC,optD,correct_index,explanation,academic_session,semester,institution,is_free,status,topic_name
 "What is the capital of Nigeria?","Lagos","Abuja","Kano","Ibadan",1,"Abuja became the capital in 1991.","2022/2023","2nd","UNILAG",true,"published","Integration"
@@ -59,13 +59,13 @@ export default function BulkUploadModal({
   const [fileError, setFileError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<string>("");
+  const [done, setDone] = useState<string | null>(null);
 
   const reset = () => {
     setRows([]);
     setFileError(null);
     setSaveError(null);
-    setProgress("");
+    setDone(null);
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -79,6 +79,8 @@ export default function BulkUploadModal({
 
   const handleFile = async (file: File) => {
     setFileError(null);
+    setSaveError(null);
+    setDone(null);
     setRows([]);
 
     const text = await file.text();
@@ -90,11 +92,10 @@ export default function BulkUploadModal({
       transformHeader: (h) => h.trim().toLowerCase().replace(/^\ufeff/, ""),
     });
 
-    const realErrors = parsed.errors.filter(
-      (e) => e.code !== "TooFewFields" && e.code !== "TooManyFields"
-    );
+    // Extra columns usually mean an unquoted comma, which would shift the answers.
+    const realErrors = parsed.errors.filter((e) => e.code !== "TooFewFields");
     if (realErrors.length > 0) {
-      setFileError(`Parse error: ${realErrors[0].message}`);
+      setFileError(`Row ${(realErrors[0].row ?? 0) + 2}: ${realErrors[0].message}. Put quotes around text that contains commas.`);
       return;
     }
 
@@ -113,20 +114,9 @@ export default function BulkUploadModal({
       return;
     }
 
-    // Fetch existing question texts for duplicate check
-    let existingTexts = new Set<string>();
-    try {
-      const { data: existing } = await supabase
-        .from("questions")
-        .select("question_text")
-        .eq("course_id", courseId);
-      existingTexts = new Set(
-        (existing ?? []).map((q) =>
-          ((q as { question_text: string }).question_text ?? "").trim().toLowerCase()
-        )
-      );
-    } catch {
-      // Non-fatal — continue without duplicate detection
+    if (dataRows.length > MAX_ROWS) {
+      setFileError(`This file has ${dataRows.length} rows. Import up to ${MAX_ROWS} at a time.`);
+      return;
     }
 
     const seenInFile = new Set<string>();
@@ -140,17 +130,19 @@ export default function BulkUploadModal({
       const optB = get("optb");
       const optC = get("optc");
       const optD = get("optd");
-      const ci = parseInt(get("correct_index"), 10);
+      const rawIndex = get("correct_index");
+      const ci = /^[0-3]$/.test(rawIndex) ? Number(rawIndex) : NaN;
 
       const rowErrors: string[] = [];
       if (!question_text) rowErrors.push("empty question");
       if (!optA || !optB || !optC || !optD) rowErrors.push("missing option");
-      if (isNaN(ci) || ci < 0 || ci > 3) rowErrors.push("correct_index must be 0–3");
+      if (isNaN(ci)) rowErrors.push("correct_index must be 0, 1, 2 or 3");
 
       const isFreeRaw = get("is_free").toLowerCase();
       const is_free = ["true", "1", "yes", "y"].includes(isFreeRaw);
 
       const statusRaw = get("status").toLowerCase();
+      if (!["", "draft", "published"].includes(statusRaw)) rowErrors.push("status must be draft or published");
       const status: "draft" | "published" =
         statusRaw === "published" ? "published" : "draft";
 
@@ -162,14 +154,9 @@ export default function BulkUploadModal({
         rowErrors.push(`topic "${topicName}" not found`);
       }
 
-      const key = question_text.toLowerCase();
-      if (question_text && existingTexts.has(key)) {
-        rowErrors.push("already exists in this course");
-      } else if (question_text && seenInFile.has(key)) {
-        rowErrors.push("duplicate row in file");
-      } else if (question_text) {
-        seenInFile.add(key);
-      }
+      const key = [question_text, optA, optB, optC, optD].join("\u0000").toLowerCase();
+      if (question_text && seenInFile.has(key)) rowErrors.push("duplicate row in file");
+      seenInFile.add(key);
 
       parsedRows.push({
         question_text,
@@ -202,10 +189,8 @@ export default function BulkUploadModal({
 
     setSaving(true);
     setSaveError(null);
-    setProgress("");
 
     const payload = validRows.map((r) => ({
-      course_id: courseId,
       topic_id: r.topic_id,
       question_text: r.question_text,
       options: [r.optA, r.optB, r.optC, r.optD],
@@ -218,24 +203,16 @@ export default function BulkUploadModal({
       status: r.status,
     }));
 
-    let inserted = 0;
     try {
-      for (let i = 0; i < payload.length; i += BATCH_SIZE) {
-        const batch = payload.slice(i, i + BATCH_SIZE);
-        setProgress(`Uploading ${inserted + 1}–${inserted + batch.length} of ${payload.length}…`);
-        const { error } = await supabase.from("questions").insert(batch);
-        if (error) throw new Error(error.message);
-        inserted += batch.length;
-      }
+      const { added, skipped } = await importQuestions(courseId, payload);
       onSaved();
-      handleClose();
+      setRows([]);
+      setDone(`Added ${added}.${skipped ? ` Skipped ${skipped} already in this course.` : ""}`);
+      if (fileRef.current) fileRef.current.value = "";
     } catch (err) {
-      setSaveError(
-        `Inserted ${inserted} of ${payload.length}. Error: ${(err as Error).message}`
-      );
+      setSaveError(`Nothing was added. ${(err as Error).message}`);
     } finally {
       setSaving(false);
-      setProgress("");
     }
   };
 
@@ -251,7 +228,7 @@ export default function BulkUploadModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 !m-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
       onClick={saving ? undefined : requestClose}
     >
       <div
@@ -385,8 +362,10 @@ export default function BulkUploadModal({
             </div>
           )}
 
-          {progress && (
-            <div className="text-xs text-brand-primary font-semibold">{progress}</div>
+          {done && (
+            <div role="status" className="bg-green-50 border border-green-200 text-green-800 text-sm rounded-lg px-4 py-3">
+              {done}
+            </div>
           )}
 
           {saveError && (
@@ -399,11 +378,11 @@ export default function BulkUploadModal({
         <div className="px-6 py-4 border-t border-bg-border flex justify-end gap-2 shrink-0">
           <button
             type="button"
-            onClick={handleClose}
+            onClick={requestClose}
             disabled={saving}
             className="px-4 py-2.5 rounded-lg border border-bg-border text-text-secondary text-sm font-semibold hover:bg-bg-tertiary transition disabled:opacity-50"
           >
-            Cancel
+            {done ? "Close" : "Cancel"}
           </button>
           <button
             type="button"

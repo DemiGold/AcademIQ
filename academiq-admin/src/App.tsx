@@ -5,12 +5,21 @@ import { useAuthStore } from "./stores/authStore";
 import { useIsAdmin } from "./hooks/useIsAdmin";
 import AdminLayout from "./components/layout/AdminLayout";
 import Login from "./pages/Login";
-import Overview from "./pages/Overview";
-import Tokens from "./pages/Tokens";
-import Questions from "./pages/Questions";
-import Courses from "./pages/Courses";
-import Users from "./pages/Users";
-import Attempts from "./pages/Attempts";
+import { lazyPage } from "./lib/lazyPage";
+
+const Overview = lazyPage(() => import("./pages/Overview"));
+const Attempts = lazyPage(() => import("./pages/Attempts"));
+const Academics = lazyPage(() => import("./pages/Academics"));
+const Courses = lazyPage(() => import("./pages/Courses"));
+const CourseChapters = lazyPage(() => import("./pages/CourseChapters"));
+const NotesEditor = lazyPage(() => import("./pages/NotesEditor"));
+const Questions = lazyPage(() => import("./pages/Questions"));
+const Reports = lazyPage(() => import("./pages/Reports"));
+const Requests = lazyPage(() => import("./pages/Requests"));
+const Tokens = lazyPage(() => import("./pages/Tokens"));
+const Users = lazyPage(() => import("./pages/Users"));
+const Activity = lazyPage(() => import("./pages/Activity"));
+const Security = lazyPage(() => import("./pages/Security"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -73,6 +82,13 @@ export default function App() {
             <Route path="/courses" element={<Courses />} />
             <Route path="/users" element={<Users />} />
             <Route path="/attempts" element={<Attempts />} />
+            <Route path="/academics" element={<Academics />} />
+            <Route path="/courses/:courseId" element={<CourseChapters />} />
+            <Route path="/courses/:courseId/chapters/:topicId" element={<NotesEditor />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/requests" element={<Requests />} />
+            <Route path="/activity" element={<Activity />} />
+            <Route path="/security" element={<Security />} />
           </Route>
 
           <Route path="/" element={<Navigate to="/overview" replace />} />

@@ -1,19 +1,29 @@
 import { NavLink, Outlet, useNavigate, Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { Suspense, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  LayoutDashboard,
+  Activity,
+  BarChart3,
   BookOpen,
+  CalendarDays,
+  Flag,
+  GraduationCap,
   HelpCircle,
   Key,
-  Users,
-  BarChart3,
+  LayoutDashboard,
   LogOut,
-  GraduationCap,
+  Menu,
+  MessageSquarePlus,
+  ShieldCheck,
+  Users,
 } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
 import { useIdleTimeout } from "../../hooks/useIdleTimeout";
 import LoadError from "../ui/LoadError";
+import CodePage from "../../features/auth/CodePage";
+import { needsCode } from "../../services/mfa";
+import { fetchInbox } from "../../services/platformService";
 
 const NAV_SECTIONS = [
   {
@@ -26,15 +36,25 @@ const NAV_SECTIONS = [
   {
     label: "Content",
     items: [
+      { to: "/academics", label: "Academics", icon: CalendarDays },
       { to: "/courses", label: "Courses", icon: BookOpen },
       { to: "/questions", label: "Questions", icon: HelpCircle },
+      { to: "/reports", label: "Question reports", icon: Flag },
+      { to: "/requests", label: "Course requests", icon: MessageSquarePlus },
     ],
   },
   {
     label: "Business",
     items: [
       { to: "/tokens", label: "Tokens", icon: Key },
-      { to: "/users", label: "Users", icon: Users },
+      { to: "/users", label: "Students", icon: Users },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { to: "/activity", label: "Activity", icon: Activity },
+      { to: "/security", label: "Security", icon: ShieldCheck },
     ],
   },
 ];
@@ -53,6 +73,13 @@ export default function AdminLayout() {
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
 
   useIdleTimeout(30);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const code = useQuery({ queryKey: ["needs-code", session?.user.id], queryFn: needsCode, enabled: !!session && isAdmin, staleTime: Infinity });
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: fetchInbox, enabled: code.data === false, refetchInterval: 5 * 60_000 });
+  const waiting: Record<string, number | undefined> = {
+    "/reports": inbox.data?.reported_questions,
+    "/requests": inbox.data?.course_requests,
+  };
 
   // Gate: wait for auth + profile to settle before deciding
   if (!initialized || loading) {
@@ -95,126 +122,88 @@ export default function AdminLayout() {
     navigate("/login", { replace: true });
   };
 
-  const displayName = profile?.username ?? "Admin";
+  if (code.data === undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-bg-primary">
+        {code.isError ? (
+          <LoadError what="your login" onRetry={() => void code.refetch()} retrying={code.isFetching} />
+        ) : (
+          <div className="text-text-secondary">Loading…</div>
+        )}
+      </div>
+    );
+  }
+  if (code.data) {
+    return (
+      <CodePage
+        onDone={() => queryClient.setQueryData(["needs-code", session.user.id], false)}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  const displayName = profile.username ?? "Admin";
 
   return (
     <div className="flex h-screen bg-bg-primary">
-      <aside className="w-64 bg-white border-r border-bg-border flex flex-col shrink-0">
-        <div className="h-16 flex items-center gap-2.5 px-5 border-b border-bg-border">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1A5276] to-[#2E86C1] flex items-center justify-center shadow-sm">
-            <GraduationCap size={16} className="text-white" />
-          </div>
-          <div className="leading-tight">
-            <div className="text-sm font-bold text-text-primary">AcademIQ</div>
-            <div className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
-              Admin Panel
-            </div>
-          </div>
+      {menuOpen && <div className="fixed inset-0 !m-0 z-30 bg-black/40 lg:hidden" onClick={() => setMenuOpen(false)} />}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-bg-border flex flex-col shrink-0 transition-transform lg:static lg:translate-x-0 ${
+          menuOpen ? "" : "-translate-x-full invisible lg:visible"
+        }`}
+      >
+        <div className="h-14 flex items-center gap-2.5 px-5 border-b border-bg-border">
+          <GraduationCap size={20} className="text-brand-primary" />
+          <span className="text-sm font-bold text-text-primary">AcademIQ Admin</span>
         </div>
-
-        <nav className="flex-1 overflow-y-auto py-4 px-3">
-          {NAV_SECTIONS.map((section, idx) => (
-            <div key={section.label} className={idx > 0 ? "mt-5" : ""}>
-              <div className="px-2 mb-2 text-[10px] font-bold text-text-muted uppercase tracking-wider">
-                {section.label}
-              </div>
-              <div className="space-y-0.5">
-                {section.items.map(({ to, label, icon: Icon }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    className={({ isActive }) =>
-                      `group relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                        isActive
-                          ? "bg-brand-primary/8 text-brand-primary"
-                          : "text-text-secondary hover:bg-bg-primary/50 hover:text-text-primary"
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {isActive && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-r-full bg-brand-primary" />
-                        )}
-                        <Icon
-                          size={17}
-                          className={
-                            isActive
-                              ? "text-brand-primary"
-                              : "text-text-muted group-hover:text-text-secondary"
-                          }
-                        />
-                        {label}
-                      </>
-                    )}
-                  </NavLink>
-                ))}
-              </div>
+        <nav className="flex-1 overflow-y-auto py-4 px-3" aria-label="Main">
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.label} className="mb-5">
+              <div className="px-3 mb-1 text-xs font-semibold text-text-secondary">{section.label}</div>
+              {section.items.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  onClick={() => setMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                      isActive ? "bg-brand-primary/10 text-brand-primary" : "text-text-secondary hover:bg-bg-primary hover:text-text-primary"
+                    }`
+                  }
+                >
+                  <Icon size={18} />
+                  <span className="flex-1">{label}</span>
+                  {!!waiting[to] && (
+                    <span className="min-w-[20px] px-1.5 rounded-full bg-brand-danger text-white text-xs font-bold text-center" aria-label={`${waiting[to]} waiting`}>
+                      {waiting[to]}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
             </div>
           ))}
         </nav>
-
-        <div className="border-t border-bg-border p-3">
-          <div className="flex items-center gap-2.5 px-2 py-2 rounded-lg">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#1A5276] to-[#2E86C1] flex items-center justify-center ring-2 ring-brand-primary/10 shrink-0">
-              <GraduationCap size={14} className="text-white" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-semibold text-text-primary truncate">
-                {displayName}
-              </div>
-              <div className="text-[10px] text-text-muted truncate">
-                Super Admin
-              </div>
-            </div>
-            <button
-              onClick={handleLogout}
-              className="p-2 rounded-lg hover:bg-red-50 text-text-muted hover:text-red-500 transition"
-              title="Log out"
-            >
-              <LogOut size={15} />
-            </button>
-          </div>
+        <div className="border-t border-bg-border p-3 flex items-center gap-2">
+          <span className="flex-1 min-w-0 px-2 text-sm font-semibold text-text-primary truncate">{displayName}</span>
+          <button onClick={handleLogout} className="p-2.5 rounded-lg hover:bg-red-50 text-text-secondary hover:text-red-600 transition" aria-label="Log out">
+            <LogOut size={18} />
+          </button>
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-16 bg-white border-b border-bg-border flex items-center justify-between px-6 shrink-0">
-          <div>
-            <h1 className="text-sm font-semibold text-text-primary">
-              Welcome back, {displayName}
-            </h1>
-            <p className="text-xs text-text-muted mt-0.5">
-              {new Date().toLocaleDateString("en-NG", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-success/10 text-brand-success text-xs font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-brand-success" />
-              Online
-            </span>
-            <div className="flex items-center gap-2.5 pl-3 border-l border-bg-border">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#1A5276] to-[#2E86C1] flex items-center justify-center ring-2 ring-brand-primary/10">
-                <GraduationCap size={14} className="text-white" />
-              </div>
-              <div className="hidden md:block leading-tight">
-                <div className="text-xs font-semibold text-text-primary">
-                  {displayName}
-                </div>
-                <div className="text-[10px] text-text-muted">Super Admin</div>
-              </div>
-            </div>
-          </div>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="lg:hidden h-14 bg-white border-b border-bg-border flex items-center gap-3 px-4 shrink-0">
+          <button onClick={() => setMenuOpen(true)} className="p-2 -ml-2 rounded-lg hover:bg-bg-tertiary" aria-label="Open menu" aria-expanded={menuOpen}>
+            <Menu size={20} />
+          </button>
+          <span className="text-sm font-bold text-text-primary">AcademIQ Admin</span>
         </header>
-
-        <main className="flex-1 overflow-y-auto p-6">
-          <Outlet />
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="max-w-7xl mx-auto">
+            <Suspense fallback={<p className="text-sm text-text-secondary">Loading…</p>}>
+              <Outlet />
+            </Suspense>
+          </div>
         </main>
       </div>
     </div>
