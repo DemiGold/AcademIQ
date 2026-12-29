@@ -1,15 +1,18 @@
-import type { Question } from "../../../lib/types";
-import { classNames } from "../../../lib/utils";
+import { Flag } from "lucide-react";
+import type { QuizQuestion } from "../../../lib/types";
+import { chapterName, classNames } from "../../../lib/utils";
 import MathText from "../../../components/ui/MathText";
 
 const LABELS = ["A", "B", "C", "D", "E"];
 
 interface Props {
-  question: Question;
+  question: QuizQuestion;
   index: number;
   total: number;
   selectedIndex: number | undefined;
   onSelect: (optionIndex: number) => void;
+  flagged: boolean;
+  onFlag: () => void;
 }
 
 /**
@@ -23,21 +26,33 @@ export default function QuestionBlock({
   total,
   selectedIndex,
   onSelect,
+  flagged,
+  onFlag,
 }: Props) {
   return (
     <div className="flex-1 flex flex-col sm:justify-center">
       {/* Question card */}
       <div className="rounded-2xl border border-bg-border bg-bg-secondary px-5 py-5 sm:px-7 sm:py-7">
-        <div className="flex items-center justify-between gap-3 mb-3">
+        {question.topic_name && (
+          <div className="text-xs text-text-muted truncate">{chapterName(question.topic_name)}</div>
+        )}
+        <div className="flex items-center justify-between gap-3 mb-1.5">
           <span className="text-sm font-semibold text-brand-primary">
             Question {index + 1}
             <span className="text-text-muted font-medium"> of {total}</span>
           </span>
-          {question.topic_name && (
-            <span className="text-xs text-text-muted font-medium truncate max-w-[55%]">
-              {question.topic_name}
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={onFlag}
+            aria-pressed={flagged}
+            className={classNames(
+              "inline-flex items-center gap-1.5 -mr-2 px-2 min-h-[40px] rounded-lg text-xs font-medium transition",
+              flagged ? "text-brand-warning" : "text-text-muted hover:text-text-secondary"
+            )}
+          >
+            <Flag size={14} className={flagged ? "fill-current" : ""} />
+            {flagged ? "Will report after" : "Problem?"}
+          </button>
         </div>
 
         <MathText

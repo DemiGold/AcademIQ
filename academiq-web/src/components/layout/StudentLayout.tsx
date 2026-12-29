@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Outlet, Link, NavLink, Navigate } from "react-router-dom";
-import { GraduationCap, Home, BookOpen, Calculator, User, LogOut } from "lucide-react";
+import { GraduationCap, Home, BookOpen, Calculator, RefreshCcw, User, LogOut } from "lucide-react";
 import { useAuthStore } from "../../stores/authStore";
+import { useAcademicSetup, useSubmissions } from "../../hooks/queries";
+import LevelSheet from "../../features/profile/LevelSheet";
 import { useLogout } from "../../hooks/useLogout";
 import QuizRecoveryBanner from "../../features/quiz/components/QuizRecoveryBanner";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -12,7 +14,8 @@ import { isPremium } from "../../lib/utils";
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Home", icon: Home },
   { to: "/courses", label: "Courses", icon: BookOpen },
-  { to: "/cgpa", label: "CGPA", icon: Calculator },
+  { to: "/revise", label: "Revise", icon: RefreshCcw },
+  { to: "/gpa", label: "GPA", icon: Calculator },
   { to: "/profile", label: "Profile", icon: User },
 ];
 
@@ -25,6 +28,9 @@ export default function StudentLayout() {
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const { logout, unsaved } = useLogout();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const { data: setup } = useAcademicSetup();
+  const { data: submissions } = useSubmissions();
+  const [levelAsked, setLevelAsked] = useState(false);
 
   if (!initialized) {
     return (
@@ -66,6 +72,13 @@ export default function StudentLayout() {
   };
 
   const premium = isPremium(profile);
+  const hasUpdates = !!submissions && [...submissions.reports, ...submissions.requests].some((x) => x.unread);
+  // Once per session, students confirm their level. Closing it asks again next visit.
+  const askLevel =
+    !levelAsked &&
+    profile.role === "student" &&
+    !!setup?.active &&
+    profile.level_confirmed_session !== setup.active.session_start;
 
   return (
     <div className="min-h-screen bg-bg-primary flex flex-col">
@@ -119,7 +132,7 @@ export default function StudentLayout() {
       </header>
 
       <main className="flex-1 pb-20 md:pb-0">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
           <QuizRecoveryBanner />
           <Outlet />
         </div>
@@ -132,17 +145,24 @@ export default function StudentLayout() {
               key={to}
               to={to}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold transition min-w-[64px] ${
+                `flex flex-col items-center justify-center gap-1 px-1 py-2 rounded-lg text-xs font-semibold transition flex-1 min-w-0 ${
                   isActive ? "text-brand-primary" : "text-text-muted"
                 }`
               }
             >
-              <Icon size={20} />
+              <span className="relative">
+                <Icon size={20} />
+                {to === "/profile" && hasUpdates && (
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-brand-danger" aria-label="New updates" />
+                )}
+              </span>
               {label}
             </NavLink>
           ))}
         </div>
       </nav>
+
+      {askLevel && <LevelSheet confirming onClose={() => setLevelAsked(true)} />}
 
       <ConfirmDialog
         open={confirmLogout}

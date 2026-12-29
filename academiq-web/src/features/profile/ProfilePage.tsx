@@ -18,6 +18,9 @@ import { isPremium, getInitials } from "../../lib/utils";
 import Button from "../../components/ui/Button";
 import PremiumBanner from "../dashboard/components/PremiumBanner";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import { List, Row as LinkRow } from "../../components/ui/Page";
+import { useSubmissions } from "../../hooks/queries";
+import LevelSheet from "./LevelSheet";
 
 function isMatricNo(id: string | null | undefined): boolean {
   if (!id) return false;
@@ -35,6 +38,9 @@ export default function ProfilePage() {
   const { logout, unsaved } = useLogout();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [changingLevel, setChangingLevel] = useState(false);
+  const { data: submissions } = useSubmissions();
+  const updates = submissions ? [...submissions.reports, ...submissions.requests].filter((x) => x.unread).length : 0;
 
   const [newStudentId, setNewStudentId] = useState("");
   const [updatingId, setUpdatingId] = useState(false);
@@ -109,6 +115,14 @@ export default function ProfilePage() {
 
       <PremiumBanner />
 
+      <List>
+        <LinkRow
+          to="/profile/submissions"
+          title="Reports and requests"
+          detail={updates > 0 ? `${updates} new` : "Questions you've reported and courses you've asked for"}
+        />
+      </List>
+
       <div className="rounded-xl border border-bg-border bg-bg-secondary p-4 sm:p-5">
         <h2 className="text-sm font-bold text-text-primary mb-3">
           Academic details
@@ -136,7 +150,16 @@ export default function ProfilePage() {
 
           <Row icon={GraduationCap} label="Faculty" value={profile?.faculty ?? "-"} />
           <Row icon={Building2} label="Department" value={profile?.department ?? "-"} />
-          <Row icon={Calendar} label="Academic year" value={profile?.academic_year ?? "-"} />
+          <div className="flex items-center gap-3 text-sm">
+            <Calendar size={16} className="text-text-muted shrink-0" />
+            <span className="text-text-muted">Level</span>
+            <span className="ml-auto text-text-primary font-semibold">
+              {profile?.current_level ? `${profile.current_level} Level` : (profile?.academic_year ?? "Not set")}
+            </span>
+            <button type="button" onClick={() => setChangingLevel(true)} className="font-semibold text-brand-primary hover:underline py-2">
+              Change
+            </button>
+          </div>
 
           {canUpdateToMatric && (
             <div className="mt-4 pt-4 border-t border-bg-border">
@@ -191,7 +214,7 @@ export default function ProfilePage() {
         <div className="flex items-start gap-3">
           <ShieldCheck size={16} className="text-text-muted shrink-0 mt-0.5" />
           <p className="text-xs text-text-muted leading-relaxed">
-            Need to change your name, phone, or academic details? Reach out on WhatsApp.
+            To correct your name, phone or department, message us on WhatsApp.
           </p>
         </div>
 
@@ -206,6 +229,8 @@ export default function ProfilePage() {
           Log out
         </Button>
       </div>
+
+      {changingLevel && <LevelSheet onClose={() => setChangingLevel(false)} />}
 
       <ConfirmDialog
         open={logoutConfirm}

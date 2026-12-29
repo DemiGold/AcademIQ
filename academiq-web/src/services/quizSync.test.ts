@@ -7,14 +7,14 @@ import { sendQuiz, sendWaitingQuizzes } from "./quizSync";
 
 type Reply = { data: string | null; error: { code?: string; message: string } | null };
 const server = vi.hoisted(() => ({
-  calls: [] as { p_client_uuid: string }[],
+  calls: [] as { fn: string; id?: string; args: Record<string, unknown> }[],
   reply: (): unknown => ({ data: "attempt", error: null }),
 }));
 vi.mock("./supabase", () => ({
   supabase: {
-    rpc: (_name: string, args: { p_client_uuid: string }) => ({
+    rpc: (fn: string, args: Record<string, string>) => ({
       abortSignal: async () => {
-        server.calls.push(args);
+        server.calls.push({ fn, id: args.p_quiz_id ?? args.p_client_uuid, args });
         return server.reply();
       },
     }),
@@ -29,7 +29,7 @@ const item = (id: string, userId = "ada"): PendingQuiz => ({
   courseId: "c1",
   courseCode: "MTH101",
   title: "Maths",
-  answers: [{ question_id: "q1", selected_index: 0 }],
+  answers: { q1: 0 },
   savedAt: 0,
 });
 const outbox = () => useOutboxStore.getState();
@@ -51,12 +51,26 @@ describe("sending finished quizzes", () => {
     server.reply = () => ({ data: "attempt", error: null });
     await sendWaitingQuizzes();
     expect(ids()).toEqual([]);
-    expect(server.calls.map((c) => c.p_client_uuid)).toEqual(["a", "a"]);
+    expect(server.calls.map((c) => c.id)).toEqual(["a", "a"]);
+  });
+
+  it("remembers the result, so a waiting page can open it", async () => {
+    outbox().add(item("a"));
+    await sendWaitingQuizzes();
+    expect(outbox().sent).toEqual({ a: "attempt" });
+  });
+
+  it("sends a quiz saved by version 1 the way version 1 did", async () => {
+    outbox().add({ ...item("a"), answers: [{ question_id: "q1", selected_index: 0 }] });
+    await sendWaitingQuizzes();
+    expect(server.calls).toMatchObject([
+      { fn: "submit_attempt", args: { p_client_uuid: "a", p_answers: [{ question_id: "q1", selected_index: 0 }] } },
+    ]);
   });
 
   it("survives closing the app", () => {
     outbox().add(item("a"));
-    useOutboxStore.setState({ ownerId: null, items: [] });
+    useOutboxStore.setState({ ownerId: null, items: [], sent: {} });
     outbox().loadFor("ada");
     expect(ids()).toEqual(["a"]);
   });

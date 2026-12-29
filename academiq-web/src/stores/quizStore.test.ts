@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storage } from "../test/setup";
-import type { Question } from "../lib/types";
+import type { QuizQuestion } from "../lib/types";
 import { useQuizStore } from "./quizStore";
 import { useOutboxStore } from "./outboxStore";
 
-const questions = ["q1", "q2", "q3"].map((id) => ({ id, options: ["a", "b"] }) as Question);
+const questions = ["q1", "q2", "q3"].map((id) => ({ id, options: ["a", "b"] }) as QuizQuestion);
 const quiz = {
+  sessionId: "quiz-1",
+  mode: "practice" as const,
   courseId: "c1",
   courseCode: "MTH101",
   courseName: "Maths",
@@ -56,7 +58,7 @@ describe("an unfinished quiz", () => {
     expect(store().sessionId).toBeUndefined();
     store().loadFor("bola");
     expect(store()).toMatchObject({ sessionId: undefined, answers: {} });
-    store().startQuiz({ ...quiz, courseCode: "PHY101" });
+    store().startQuiz({ ...quiz, sessionId: "quiz-2", courseCode: "PHY101" });
     store().loadFor("ada");
     expect(store()).toMatchObject({ courseCode: "MTH101", answers: { q1: 1 } });
   });
@@ -73,9 +75,18 @@ describe("an unfinished quiz", () => {
   it("does not mix in answers from an earlier quiz", () => {
     store().startQuiz(quiz);
     store().selectAnswer("q1", 1);
-    store().startQuiz(quiz);
+    store().startQuiz({ ...quiz, sessionId: "quiz-2" });
     reopen("ada");
     expect(store().answers).toEqual({});
+  });
+
+  it("keeps questions flagged for reporting", () => {
+    store().startQuiz(quiz);
+    store().toggleFlag("q1");
+    store().toggleFlag("q2");
+    store().toggleFlag("q1");
+    reopen("ada");
+    expect(store().flagged).toEqual(["q2"]);
   });
 
   it("is forgotten when discarded", () => {
@@ -93,7 +104,7 @@ describe("an unfinished quiz", () => {
       courseId: "c1",
       courseCode: "MTH101",
       title: "Maths",
-      answers: [],
+      answers: {},
       savedAt: 0,
     });
     reopen("ada");

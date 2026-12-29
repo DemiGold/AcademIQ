@@ -1,6 +1,5 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,80 +8,50 @@ import {
   ChevronDown,
   Crown,
   FileQuestion,
-  Loader2,
   Play,
   X,
 } from "lucide-react";
-import { useCourses } from "../../hooks/useCourses";
-import { useQuestions } from "../../hooks/useQuestions";
-import { fetchTopics } from "../../services/topicService";
+import { useQueryClient } from "@tanstack/react-query";
+import { mine, useCourse, useNotes, useTopics } from "../../hooks/queries";
 import { useStartQuiz } from "../../hooks/useStartQuiz";
+import { markTopicsRead } from "../../services/api";
 import { useAuthStore } from "../../stores/authStore";
-import { classNames, isPremium, shuffle } from "../../lib/utils";
+import { chapterName, classNames, isPremium } from "../../lib/utils";
 import type { Topic } from "../../lib/types";
 import Button from "../../components/ui/Button";
 import ErrorState from "../../components/ui/ErrorState";
+import { Loading } from "../../components/ui/Page";
 import MarkdownNotes from "../../components/ui/MarkdownNotes";
 
-const READ_KEY = "academiq-read-chapters";
+// Version 1 kept "read" marks only in the browser.
+const OLD_READ_KEY = "academiq-read-chapters";
 
-function loadRead(): Set<string> {
-  try {
-    const raw = localStorage.getItem(READ_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveRead(set: Set<string>) {
-  try {
-    localStorage.setItem(READ_KEY, JSON.stringify([...set]));
-  } catch {
-    // storage unavailable: progress just isn't remembered
-  }
-}
-
-function readingMinutes(text: string | null): number {
-  if (!text) return 0;
-  return Math.max(1, Math.round(text.split(/\s+/).length / 200));
+/** Where to pick up: the last chapter opened, or the first one. */
+function resumeAt(topics: Topic[] | undefined): Topic | undefined {
+  const opened = topics?.filter((t) => t.last_opened_at) ?? [];
+  return opened.sort((a, b) => b.last_opened_at!.localeCompare(a.last_opened_at!))[0] ?? topics?.[0];
 }
 
 export default function StudyPage() {
   const { code } = useParams<{ code: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { startQuiz, startQuizDialog } = useStartQuiz();
+  const { startQuiz, starting, quizDialog, quizError } = useStartQuiz();
+  const queryClient = useQueryClient();
+  const premium = isPremium(useAuthStore((s) => s.profile));
 
-  const profile = useAuthStore((s) => s.profile);
-  const premium = isPremium(profile);
+  const { course, data: courses, isLoading: loadingCourses, isFetching: fetchingCourses, refetch: refetchCourses } = useCourse(code);
+  const { data: topics, isLoading: loadingTopics, isFetching: fetchingTopics, refetch: refetchTopics } = useTopics(course?.id);
 
-  const {
-    data: courses,
-    isLoading: loadingCourses,
-    isFetching: fetchingCourses,
-    refetch: refetchCourses,
-  } = useCourses();
-  const course = useMemo(() => courses?.find((c) => c.code === code), [courses, code]);
-
-  const {
-    data: topics,
-    isLoading: loadingTopics,
-    isFetching: fetchingTopics,
-    refetch: refetchTopics,
-  } = useQuery({
-    queryKey: ["topics", course?.id],
-    queryFn: () => fetchTopics(course!.id),
-    enabled: !!course?.id,
-  });
-
-  const [readSet, setReadSet] = useState<Set<string>>(() => loadRead());
+  // Shown at once, before the server confirms.
+  const [justRead, setJustRead] = useState<Set<string>>(() => new Set());
+  const isRead = (t: Topic) => !!t.read_at || justRead.has(t.id);
   const [sheetOpen, setSheetOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   // The selected chapter lives in the URL (?topic=) so results can link back.
   const paramTopic = searchParams.get("topic");
   const selectedTopicId =
-    topics?.find((t) => t.id === paramTopic)?.id ?? topics?.[0]?.id ?? "";
+    topics?.find((t) => t.id === paramTopic)?.id ?? resumeAt(topics)?.id ?? "";
   const selectedIndex = topics?.findIndex((t) => t.id === selectedTopicId) ?? -1;
   const selectedTopic = selectedIndex >= 0 ? topics![selectedIndex] : undefined;
   const prevTopic = selectedIndex > 0 ? topics![selectedIndex - 1] : null;
@@ -101,61 +70,64 @@ export default function StudyPage() {
     window.scrollTo({ top: 0 });
   }, [selectedTopicId]);
 
+  const notes = useNotes(selectedTopic?.id, premium && !!selectedTopic?.words);
+
+  // Bring over chapters read in version 1, once.
+  useEffect(() => {
+    if (!topics?.length) return;
+    try {
+      const old = JSON.parse(localStorage.getItem(OLD_READ_KEY) ?? "[]") as string[];
+      const here = old.filter((id) => topics.some((t) => t.id === id && !t.read_at));
+      if (here.length === 0) return;
+      void markTopicsRead(here).then(() => {
+        const rest = old.filter((id) => !here.includes(id));
+        if (rest.length) localStorage.setItem(OLD_READ_KEY, JSON.stringify(rest));
+        else localStorage.removeItem(OLD_READ_KEY);
+        void queryClient.invalidateQueries({ queryKey: mine("topics") });
+      });
+    } catch {
+      // Unreadable old marks are simply left behind.
+    }
+  }, [topics, queryClient]);
+
   // Mark a chapter as read once the reader reaches its end.
+  const readId = notes.data && selectedTopic && !isRead(selectedTopic) ? selectedTopic.id : null;
   useEffect(() => {
     const el = endRef.current;
-    if (!el || !selectedTopic?.summary) return;
-    const id = selectedTopic.id;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setReadSet((prev) => {
-            if (prev.has(id)) return prev;
-            const next = new Set(prev);
-            next.add(id);
-            saveRead(next);
-            return next;
-          });
+    if (!el || !readId) return;
+    const obs = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      obs.disconnect();
+      markTopicsRead([readId]).then(
+        () => {
+          setJustRead((prev) => new Set(prev).add(readId));
+          void queryClient.invalidateQueries({ queryKey: mine("courses") });
+        },
+        () => {
+          // Offline: it is marked the next time the end is reached.
         }
-      },
-      { threshold: 0 }
-    );
+      );
+    });
     obs.observe(el);
     return () => obs.disconnect();
-  }, [selectedTopic]);
+  }, [readId, queryClient]);
 
-  const {
-    data: questions,
-    isLoading: loadingQuestions,
-    isError: questionsFailed,
-    refetch: refetchQuestions,
-  } = useQuestions(
-    course,
-    selectedTopicId || null
-  );
-  const availableQuestions = questions?.length ?? 0;
-  const quizCount = Math.min(10, availableQuestions);
-
+  const quizCount = Math.min(10, selectedTopic?.available_questions ?? 0);
   const handleStartQuiz = () => {
-    if (!course || !questions || questions.length === 0 || !selectedTopic) return;
-    const selected = shuffle(questions).slice(0, quizCount);
+    if (!course || !selectedTopic) return;
     startQuiz({
       courseId: course.id,
       courseCode: course.code,
       courseName: course.name,
       topicId: selectedTopic.id,
       topicName: selectedTopic.name,
-      questions: selected,
-      durationSeconds: Math.max(60, selected.length * 60),
+      count: 10,
+      mode: "chapter",
     });
   };
 
   if (loadingCourses || loadingTopics) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 size={24} className="animate-spin text-text-muted" />
-      </div>
-    );
+    return <Loading label="Loading chapters" />;
   }
 
   if (!courses) {
@@ -189,7 +161,7 @@ export default function StudyPage() {
         >
           <ArrowLeft size={16} /> {course.code}
         </Link>
-        <div className="rounded-2xl border border-bg-border bg-gradient-to-br from-brand-primary/10 via-bg-secondary to-bg-secondary p-6 sm:p-8 text-center">
+        <div className="rounded-2xl border border-bg-border bg-bg-secondary p-6 sm:p-8 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-primary/10 flex items-center justify-center mx-auto mb-4">
             <Crown size={26} className="text-brand-primary" />
           </div>
@@ -210,7 +182,7 @@ export default function StudyPage() {
               </li>
             ))}
           </ul>
-          <Link to="/dashboard">
+          <Link to="/profile">
             <Button size="lg" fullWidth>
               Unlock premium
             </Button>
@@ -230,10 +202,9 @@ export default function StudyPage() {
     );
   }
 
-  const noQuestions = questionsFailed && !questions;
   const total = topics.length;
-  const readCount = topics.filter((t) => readSet.has(t.id)).length;
-  const minutes = readingMinutes(selectedTopic?.summary ?? null);
+  const readCount = topics.filter(isRead).length;
+  const minutes = selectedTopic?.words ? Math.max(1, Math.round(selectedTopic.words / 200)) : 0;
 
   return (
     <div>
@@ -295,7 +266,7 @@ export default function StudyPage() {
                   Chapter {selectedIndex + 1} of {total}
                 </span>
                 <span className="block text-sm font-semibold text-text-primary truncate">
-                  {selectedTopic?.name}
+                  {chapterName(selectedTopic?.name ?? "")}
                 </span>
               </span>
               <ChevronDown size={18} className="text-text-muted shrink-0" />
@@ -312,7 +283,7 @@ export default function StudyPage() {
                 <ChapterList
                   topics={topics!}
                   selectedId={selectedTopicId}
-                  readSet={readSet}
+                  isRead={isRead}
                   onSelect={selectTopic}
                 />
               </div>
@@ -326,12 +297,12 @@ export default function StudyPage() {
                     Chapter {selectedIndex + 1}
                   </div>
                   <h2 className="text-2xl sm:text-[30px] sm:leading-[38px] font-bold text-text-primary tracking-tight">
-                    {selectedTopic?.name}
+                    {chapterName(selectedTopic?.name ?? "")}
                   </h2>
                   <div className="flex items-center gap-3 mt-3 text-sm text-text-muted">
                     {minutes > 0 && <span>{minutes} min read</span>}
-                    {minutes > 0 && availableQuestions > 0 && <span>·</span>}
-                    {availableQuestions > 0 && (
+                    {minutes > 0 && quizCount > 0 && <span>·</span>}
+                    {quizCount > 0 && (
                       <button
                         type="button"
                         onClick={handleStartQuiz}
@@ -344,14 +315,18 @@ export default function StudyPage() {
 
                   <hr className="my-7 border-bg-border" />
 
-                  {selectedTopic?.summary ? (
-                    <MarkdownNotes content={selectedTopic.summary} />
-                  ) : (
+                  {!selectedTopic?.words ? (
                     <div className="rounded-xl bg-bg-tertiary p-6 text-center">
                       <p className="text-base text-text-secondary">
                         Notes for this chapter are coming soon. You can still take the quiz.
                       </p>
                     </div>
+                  ) : notes.data ? (
+                    <MarkdownNotes content={notes.data} />
+                  ) : notes.isError ? (
+                    <ErrorState what="these notes" onRetry={() => void notes.refetch()} retrying={notes.isFetching} />
+                  ) : (
+                    <Loading label="Loading notes" />
                   )}
 
                   <div ref={endRef} />
@@ -362,27 +337,19 @@ export default function StudyPage() {
                       Finished reading?
                     </div>
                     <p className="text-sm text-text-secondary mt-1 mb-4">
-                      Test yourself on {selectedTopic?.name}.
+                      Test yourself on this chapter.
                     </p>
                     <Button
                       size="lg"
-                      onClick={noQuestions ? () => void refetchQuestions() : handleStartQuiz}
-                      disabled={loadingQuestions || (availableQuestions === 0 && !noQuestions)}
+                      onClick={handleStartQuiz}
+                      loading={starting}
+                      disabled={starting || quizCount === 0}
                       className="w-full sm:w-auto sm:min-w-[240px]"
                     >
-                      {loadingQuestions ? (
-                        <Loader2 size={18} className="animate-spin" />
-                      ) : (
-                        <Play size={18} />
-                      )}
-                      {availableQuestions > 0
-                        ? `Take quiz · ${quizCount} questions`
-                        : noQuestions
-                        ? "Couldn't load the quiz. Try again"
-                        : loadingQuestions
-                        ? "Loading quiz"
-                        : "No questions yet"}
+                      {!starting && <Play size={18} />}
+                      {quizCount > 0 ? `Take quiz, ${quizCount} questions` : "No questions yet"}
                     </Button>
+                    <div className="mt-3 empty:hidden">{quizError}</div>
                   </div>
                 </div>
               </div>
@@ -411,7 +378,7 @@ export default function StudyPage() {
         </>
       )}
 
-      {startQuizDialog}
+      {quizDialog}
 
       {/* Mobile chapter sheet */}
       {sheetOpen && topics && (
@@ -446,7 +413,7 @@ export default function StudyPage() {
               <ChapterList
                 topics={topics}
                 selectedId={selectedTopicId}
-                readSet={readSet}
+                isRead={isRead}
                 onSelect={selectTopic}
               />
             </div>
@@ -460,19 +427,19 @@ export default function StudyPage() {
 function ChapterList({
   topics,
   selectedId,
-  readSet,
+  isRead,
   onSelect,
 }: {
   topics: Topic[];
   selectedId: string;
-  readSet: Set<string>;
+  isRead: (topic: Topic) => boolean;
   onSelect: (id: string) => void;
 }) {
   return (
     <div className="space-y-1">
       {topics.map((t, i) => {
         const active = t.id === selectedId;
-        const read = readSet.has(t.id);
+        const read = isRead(t);
         return (
           <button
             key={t.id}
@@ -499,8 +466,8 @@ function ChapterList({
               {read && !active ? <Check size={14} /> : i + 1}
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold line-clamp-2">{t.name}</span>
-              {!t.summary && (
+              <span className="block text-sm font-semibold line-clamp-2">{chapterName(t.name)}</span>
+              {t.words === 0 && (
                 <span className="block text-xs text-text-muted mt-0.5">Notes coming soon</span>
               )}
             </span>
@@ -541,7 +508,7 @@ function ChapterLink({
         {next && <ArrowRight size={14} />}
       </span>
       <span className="block text-sm font-semibold text-text-primary mt-1 truncate">
-        {topic.name}
+        {chapterName(topic.name)}
       </span>
     </button>
   );

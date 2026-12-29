@@ -1,4 +1,4 @@
-import type { ExamAnswer, Question } from "./types";
+import type { QuizMode, QuizQuestion } from "./types";
 
 /**
  * What a quiz leaves on the phone, kept separately for each account so two
@@ -7,13 +7,16 @@ import type { ExamAnswer, Question } from "./types";
  */
 
 export interface QuizConfig {
+  /** The ID the server gave this quiz. */
   sessionId: string;
   courseId: string;
   courseCode: string;
   courseName: string;
   topicId: string | null;
   topicName: string | null;
-  questions: Question[];
+  /** Missing on a quiz started before version 2, which the server never issued. */
+  mode?: QuizMode;
+  questions: QuizQuestion[];
   startedAt: number;
   durationSeconds: number;
 }
@@ -22,7 +25,12 @@ export interface QuizProgress {
   sessionId: string;
   currentIndex: number;
   answers: Record<string, number>;
+  /** Questions marked during the quiz, to report afterwards. */
+  flagged?: string[];
 }
+
+/** Answers in the shape version 1 sent them. */
+export type OldAnswers = { question_id: string; selected_index: number | null }[];
 
 /** A finished quiz the server has not confirmed yet. */
 export interface PendingQuiz {
@@ -32,7 +40,10 @@ export interface PendingQuiz {
   courseId: string;
   courseCode: string;
   title: string;
-  answers: ExamAnswer[];
+  /** A list means the quiz was started before version 2. */
+  answers: Record<string, number> | OldAnswers;
+  secondsTaken?: number;
+  flagged?: string[];
   savedAt: number;
   /** Set when the server refused it. It is then no longer sent automatically. */
   error?: string;
@@ -116,6 +127,7 @@ export function loadQuiz(
     progress: {
       sessionId: config.sessionId,
       answers: matches ? saved.answers : {},
+      flagged: matches ? (saved.flagged ?? []) : [],
       currentIndex: Math.min(Math.max(0, index), config.questions.length - 1),
     },
   };
@@ -130,7 +142,7 @@ export function loadOutbox(userId: string): PendingQuiz[] {
   const items = read(outboxKey(userId));
   if (!Array.isArray(items)) return [];
   return (items as PendingQuiz[]).filter(
-    (i) => !!i && typeof i.id === "string" && i.userId === userId && Array.isArray(i.answers)
+    (i) => !!i && typeof i.id === "string" && i.userId === userId && typeof i.answers === "object" && !!i.answers
   );
 }
 

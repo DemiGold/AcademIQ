@@ -1,6 +1,6 @@
 import type { PendingQuiz } from "../lib/quizStorage";
 import { useOutboxStore } from "../stores/outboxStore";
-import { QuizRejectedError, submitExamAttempt } from "./examService";
+import { QuizRejectedError, submitQuiz } from "./examService";
 
 export type SendResult =
   | { status: "sent"; attemptId: string }
@@ -18,8 +18,8 @@ export function sendQuiz(item: PendingQuiz): Promise<SendResult> {
     // Never send one student's quiz while another is logged in.
     if (useOutboxStore.getState().ownerId !== item.userId) return { status: "waiting" };
     try {
-      const attemptId = await submitExamAttempt(item.id, item.courseId, item.answers);
-      useOutboxStore.getState().remove(item.id);
+      const attemptId = await submitQuiz(item);
+      useOutboxStore.getState().markSent(item.id, attemptId);
       return { status: "sent", attemptId };
     } catch (err) {
       if (err instanceof QuizRejectedError) return { status: "rejected", message: err.message };

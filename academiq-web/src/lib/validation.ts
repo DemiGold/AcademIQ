@@ -30,7 +30,7 @@ export const registerStep2Schema = z.object({
     message: "Choose your faculty",
   }),
   department: z.string().min(1, "Choose your department"),
-  academic_year: z.string().min(1, "Choose your year"),
+  level: z.string().min(1, "Choose your level"),
 });
 export type RegisterStep2Input = z.infer<typeof registerStep2Schema>;
 

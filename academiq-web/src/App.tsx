@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "./stores/authStore";
@@ -6,22 +6,28 @@ import { startQuizSync } from "./services/quizSync";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import PublicLayout from "./components/layout/PublicLayout";
 import StudentLayout from "./components/layout/StudentLayout";
-import {
-  LoginPage,
-  RegisterPage,
-  ForgotPasswordPage,
-  ResetPasswordPage,
-} from "./features/auth";
-import DashboardPage from "./features/dashboard/DashboardPage";
-import CourseDetailPage from "./features/courses/CourseDetailPage";
-import CoursesListPage from "./features/courses/CoursesListPage";
-import QuizPage from "./features/quiz/QuizPage";
-import ResultPage from "./features/quiz/ResultPage";
-import CGPACalculatorPage from "./features/cgpa/CGPACalculatorPage";
-import ProfilePage from "./features/profile/ProfilePage";
-import LandingPage from "./features/landing/LandingPage";
 import NotFoundPage from "./features/not-found/NotFoundPage";
-import StudyPage from "./features/courses/StudyPage";
+import { Loading } from "./components/ui/Page";
+import { lazyPage } from "./lib/lazyPage";
+
+const LandingPage = lazyPage(() => import("./features/landing/LandingPage"));
+const LoginPage = lazyPage(() => import("./features/auth/pages/LoginPage"));
+const RegisterPage = lazyPage(() => import("./features/auth/pages/RegisterPage"));
+const ForgotPasswordPage = lazyPage(() => import("./features/auth/pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazyPage(() => import("./features/auth/pages/ResetPasswordPage"));
+const CalculatorPage = lazyPage(() => import("./features/gpa/CalculatorPage"));
+const HomePage = lazyPage(() => import("./features/home/HomePage"));
+const CoursesListPage = lazyPage(() => import("./features/courses/CoursesListPage"));
+const CourseDetailPage = lazyPage(() => import("./features/courses/CourseDetailPage"));
+const StudyPage = lazyPage(() => import("./features/courses/StudyPage"));
+const RevisePage = lazyPage(() => import("./features/revise/RevisePage"));
+const AttemptPage = lazyPage(() => import("./features/quiz/AttemptPage"));
+const WaitingPage = lazyPage(() => import("./features/quiz/WaitingPage"));
+const QuizPage = lazyPage(() => import("./features/quiz/QuizPage"));
+const GpaPage = lazyPage(() => import("./features/gpa/GpaPage"));
+const SemesterPage = lazyPage(() => import("./features/gpa/SemesterPage"));
+const ProfilePage = lazyPage(() => import("./features/profile/ProfilePage"));
+const SubmissionsPage = lazyPage(() => import("./features/submissions/SubmissionsPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -91,6 +97,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ErrorBoundary>
         <BrowserRouter>
+          <Suspense fallback={<Loading />}>
           <Routes>
             {/* Public routes */}
             <Route element={<PublicLayout />}>
@@ -119,8 +126,8 @@ export default function App() {
               <Route
                 path="/calculator"
                 element={
-                  <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-                    <CGPACalculatorPage />
+                  <div className="px-4 sm:px-6 py-6 sm:py-10">
+                    <CalculatorPage />
                   </div>
                 }
               />
@@ -131,12 +138,19 @@ export default function App() {
 
             {/* Student routes - auth required, tab bar */}
             <Route element={<StudentLayout />}>
-              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/dashboard" element={<HomePage />} />
               <Route path="/courses" element={<CoursesListPage />} />
               <Route path="/courses/:code" element={<CourseDetailPage />} />
               <Route path="/courses/:code/study" element={<StudyPage />} />
-              <Route path="/cgpa" element={<CGPACalculatorPage />} />
+              <Route path="/revise" element={<RevisePage />} />
+              <Route path="/attempts/:id" element={<AttemptPage />} />
+              <Route path="/quiz/waiting/:quizId" element={<WaitingPage />} />
+              <Route path="/gpa" element={<GpaPage />} />
+              <Route path="/gpa/new" element={<SemesterPage key="new" />} />
+              <Route path="/gpa/:id" element={<SemesterPage />} />
+              <Route path="/cgpa" element={<Navigate to="/gpa" replace />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/profile/submissions" element={<SubmissionsPage />} />
             </Route>
 
             {/* Quiz routes - auth required, FULL-SCREEN (no tab bar) */}
@@ -148,15 +162,8 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/quiz/:code/result"
-              element={
-                <ProtectedRoute>
-                  <ResultPage />
-                </ProtectedRoute>
-              }
-            />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </ErrorBoundary>
     </QueryClientProvider>

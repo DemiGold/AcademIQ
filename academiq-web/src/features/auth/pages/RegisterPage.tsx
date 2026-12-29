@@ -1,3 +1,4 @@
+import { useAcademicSetup } from "../../../hooks/queries";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
@@ -11,7 +12,7 @@ import {
   type RegisterStep2Input,
   type RegisterStep3Input,
 } from "../../../lib/validation";
-import { FACULTIES, DEPARTMENTS, ACADEMIC_YEARS, type FacultyName } from "../../../lib/constants";
+import { FACULTIES, DEPARTMENTS, type FacultyName } from "../../../lib/constants";
 import { signUp } from "../../../services/authService";
 import Button from "../../../components/ui/Button";
 import Input from "../../../components/ui/Input";
@@ -51,7 +52,7 @@ export default function RegisterPage() {
       student_id: step2.student_id,
       faculty: step2.faculty,
       department: step2.department,
-      academic_year: step2.academic_year,
+      level: step2.level,
     });
 
     if (error) {
@@ -267,10 +268,11 @@ function Step2Form({
       student_id: "",
       faculty: "Science" as FacultyName,
       department: "",
-      academic_year: "Year 1",
+      level: "100",
     },
   });
 
+  const { data: setup } = useAcademicSetup();
   const faculty = watch("faculty");
   const departments = faculty ? DEPARTMENTS[faculty as FacultyName] ?? [] : [];
 
@@ -328,20 +330,20 @@ function Step2Form({
         </select>
       </FormField>
 
-      <FormField label="Academic Year" error={errors.academic_year?.message} required>
+      <FormField label="Level" error={errors.level?.message} required>
         <select
-          {...register("academic_year")}
+          {...register("level")}
           className={classNames(
             "w-full rounded-lg border bg-bg-secondary text-text-primary",
             "text-base py-2.5 px-3 transition focus:outline-none focus:ring-2",
-            errors.academic_year
+            errors.level
               ? "border-brand-danger focus:border-brand-danger focus:ring-brand-danger/20"
               : "border-bg-border focus:border-brand-primary focus:ring-brand-primary/20"
           )}
         >
-          {ACADEMIC_YEARS.map((y) => (
-            <option key={y} value={y}>
-              {y}
+          {(setup?.levels ?? [100, 200]).map((l) => (
+            <option key={l} value={l}>
+              {l} Level
             </option>
           ))}
         </select>

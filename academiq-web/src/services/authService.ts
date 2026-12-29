@@ -9,7 +9,7 @@ export interface RegisterPayload {
   student_id: string;
   faculty: string;
   department: string;
-  academic_year: string;
+  level: string;
 }
 
 export async function signIn(email: string, password: string) {

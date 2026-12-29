@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { generateUUID } from "../lib/utils";
 import { secondsLeft } from "../lib/quiz";
 import {
   clearQuiz,
@@ -9,13 +8,14 @@ import {
   type QuizConfig,
 } from "../lib/quizStorage";
 
-export type StartQuizInput = Omit<QuizConfig, "sessionId" | "startedAt">;
+export type StartQuizInput = Omit<QuizConfig, "startedAt">;
 
 interface QuizState extends Partial<QuizConfig> {
   /** The account this quiz belongs to. */
   ownerId: string | null;
   currentIndex: number;
   answers: Record<string, number>;
+  flagged: string[];
   timeLeft: number;
 
   /** Switches to an account and brings back its unfinished quiz, if any. */
@@ -23,6 +23,7 @@ interface QuizState extends Partial<QuizConfig> {
   startQuiz: (config: StartQuizInput) => void;
   selectAnswer: (questionId: string, optionIndex: number) => void;
   setIndex: (index: number) => void;
+  toggleFlag: (questionId: string) => void;
   tick: () => void;
   /** Forgets the quiz, on screen and on the phone. */
   reset: () => void;
@@ -35,18 +36,20 @@ const EMPTY_STATE = {
   courseName: undefined,
   topicId: undefined,
   topicName: undefined,
+  mode: undefined,
   questions: undefined,
   startedAt: undefined,
   durationSeconds: undefined,
   currentIndex: 0,
   answers: {},
+  flagged: [] as string[],
   timeLeft: 0,
 };
 
 export const useQuizStore = create<QuizState>()((set, get) => {
   const persistProgress = () => {
-    const { ownerId, sessionId, currentIndex, answers } = get();
-    if (ownerId && sessionId) saveProgress(ownerId, { sessionId, currentIndex, answers });
+    const { ownerId, sessionId, currentIndex, answers, flagged } = get();
+    if (ownerId && sessionId) saveProgress(ownerId, { sessionId, currentIndex, answers, flagged });
   };
 
   return {
@@ -62,6 +65,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
         ...(saved && {
           ...saved.config,
           answers: saved.progress.answers,
+          flagged: saved.progress.flagged ?? [],
           currentIndex: saved.progress.currentIndex,
           timeLeft: secondsLeft(saved.config.startedAt, saved.config.durationSeconds),
         }),
@@ -71,12 +75,11 @@ export const useQuizStore = create<QuizState>()((set, get) => {
     startQuiz: (input) => {
       const config: QuizConfig = {
         ...input,
-        sessionId: generateUUID(),
         startedAt: Date.now(),
       };
       const { ownerId } = get();
       if (ownerId) saveConfig(ownerId, config);
-      set({ ...config, currentIndex: 0, answers: {}, timeLeft: config.durationSeconds });
+      set({ ...config, currentIndex: 0, answers: {}, flagged: [], timeLeft: config.durationSeconds });
     },
 
     selectAnswer: (questionId, optionIndex) => {
@@ -88,6 +91,16 @@ export const useQuizStore = create<QuizState>()((set, get) => {
       const qs = get().questions;
       if (!qs) return;
       set({ currentIndex: Math.max(0, Math.min(qs.length - 1, index)) });
+      persistProgress();
+    },
+
+    toggleFlag: (questionId) => {
+      const flagged = get().flagged;
+      set({
+        flagged: flagged.includes(questionId)
+          ? flagged.filter((id) => id !== questionId)
+          : [...flagged, questionId],
+      });
       persistProgress();
     },
 

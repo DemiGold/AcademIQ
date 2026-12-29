@@ -1,116 +1,131 @@
-import { Check, X, Lightbulb } from "lucide-react";
-import type { Question } from "../../../lib/types";
+import { useState } from "react";
+import { Bookmark, Check, Flag, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReviewQuestion } from "../../../lib/types";
 import { classNames } from "../../../lib/utils";
+import { setQuestionSaved } from "../../../services/api";
+import { mine } from "../../../hooks/queries";
 import MathText from "../../../components/ui/MathText";
+import ReportSheet from "../../submissions/ReportSheet";
 
-const LABELS = ["A", "B", "C", "D", "E"];
+const LABELS = ["A", "B", "C", "D"];
 
 interface Props {
-  question: Question;
-  index: number;
-  selectedIndex: number | null;
+  question: ReviewQuestion;
+  number: number;
+  /** Hides "your answer" for questions listed without an attempt. */
+  showStatus?: boolean;
 }
 
-const STATUS = {
-  correct: { label: "Correct", chip: "bg-brand-success/10 text-brand-success" },
-  wrong: { label: "Wrong", chip: "bg-brand-danger/10 text-brand-danger" },
-  unanswered: { label: "Skipped", chip: "bg-bg-tertiary text-text-secondary" },
-} as const;
+export default function ReviewCard({ question: q, number, showStatus = true }: Props) {
+  const queryClient = useQueryClient();
+  const [saved, setSaved] = useState(q.saved);
+  const [reporting, setReporting] = useState(false);
+  const [reported, setReported] = useState(false);
 
-export default function ReviewCard({ question, index, selectedIndex }: Props) {
-  const isUnanswered = selectedIndex === null;
-  const isCorrect = selectedIndex === question.correct_index;
-  const status = isUnanswered ? "unanswered" : isCorrect ? "correct" : "wrong";
+  const save = useMutation({
+    mutationFn: (next: boolean) => setQuestionSaved(q.id, next),
+    onMutate: (next) => setSaved(next),
+    onError: (_e, next) => setSaved(!next),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: mine("practice") });
+      void queryClient.invalidateQueries({ queryKey: mine("revision", "saved") });
+    },
+  });
+
+  const [status, statusColor] = q.is_correct
+    ? ["Correct", "text-brand-success"]
+    : q.selected_index === null
+    ? ["Not answered", "text-text-muted"]
+    : ["Incorrect", "text-brand-danger"];
 
   return (
-    <div className="rounded-xl border border-bg-border bg-bg-primary p-4 sm:p-5">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 mb-2.5">
-        <span className="text-xs font-semibold text-text-muted">
-          Question {index + 1}
-        </span>
-        <span
-          className={classNames(
-            "text-xs font-semibold px-2 py-0.5 rounded-full",
-            STATUS[status].chip
-          )}
-        >
-          {STATUS[status].label}
-        </span>
+    <article className="rounded-xl border border-bg-border bg-bg-secondary p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 mb-2 text-sm">
+        <span className="text-text-muted">Question {number}</span>
+        {showStatus && <span className={classNames("font-semibold", statusColor)}>{status}</span>}
       </div>
 
-      <MathText
-        text={question.question_text}
-        className="block text-base sm:text-[17px] sm:leading-[27px] font-semibold text-text-primary leading-[26px]"
-      />
+      <MathText text={q.question_text} className="block text-base font-semibold text-text-primary leading-[26px]" />
 
-      {/* Options */}
-      <div className="space-y-2 mt-4">
-        {question.options.map((opt, i) => {
-          const isCorrectOption = i === question.correct_index;
-          const isSelectedOption = i === selectedIndex;
-          const isWrongPick = isSelectedOption && !isCorrectOption;
-
+      <ul className="space-y-1.5 mt-3">
+        {q.options.map((option, i) => {
+          const isAnswer = i === q.correct_index;
+          const isPick = i === q.selected_index;
           return (
-            <div
+            <li
               key={i}
               className={classNames(
-                "flex items-start gap-3 px-3 py-2.5 rounded-lg border",
-                isCorrectOption
-                  ? "border-brand-success/50 bg-brand-success/[0.07]"
-                  : isWrongPick
-                  ? "border-brand-danger/50 bg-brand-danger/[0.07]"
-                  : "border-bg-border bg-bg-secondary"
+                "flex items-start gap-3 px-3 py-2 rounded-lg",
+                isAnswer ? "bg-brand-success/10" : isPick ? "bg-brand-danger/10" : ""
               )}
             >
               <span
                 className={classNames(
-                  "shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold",
-                  isCorrectOption
+                  "shrink-0 w-6 h-6 mt-0.5 rounded-full flex items-center justify-center text-xs font-bold",
+                  isAnswer
                     ? "bg-brand-success text-white"
-                    : isWrongPick
+                    : isPick
                     ? "bg-brand-danger text-white"
                     : "bg-bg-tertiary text-text-secondary"
                 )}
               >
-                {isCorrectOption ? <Check size={14} /> : isWrongPick ? <X size={14} /> : LABELS[i]}
+                {isAnswer ? <Check size={13} /> : isPick ? <X size={13} /> : LABELS[i]}
               </span>
-              <div className="flex-1 min-w-0 pt-0.5">
-                <MathText
-                  text={opt}
-                  className="block text-[15px] leading-[23px] sm:text-base sm:leading-6 text-text-primary"
-                />
-                {(isSelectedOption || isCorrectOption) && (
-                  <div
-                    className={classNames(
-                      "text-xs font-semibold mt-1",
-                      isCorrectOption ? "text-brand-success" : "text-brand-danger"
-                    )}
-                  >
-                    {isCorrectOption && !isSelectedOption ? "Correct answer" : "Your answer"}
-                  </div>
+              <span className="flex-1 min-w-0">
+                <MathText text={option} className="block text-base leading-6 text-text-primary" />
+                {(isAnswer || isPick) && (
+                  <span className={classNames("block text-xs font-semibold", isAnswer ? "text-brand-success" : "text-brand-danger")}>
+                    {isAnswer && isPick ? "Your answer, correct" : isAnswer ? "Correct answer" : "Your answer"}
+                  </span>
                 )}
-              </div>
-            </div>
+              </span>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
-      {/* Explanation */}
-      {question.explanation ? (
-        <div className="mt-4 rounded-lg bg-bg-tertiary px-4 py-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary mb-1.5">
-            <Lightbulb size={14} className="text-brand-warning" />
-            Explanation
-          </div>
-          <MathText
-            text={question.explanation}
-            className="block text-[15px] leading-[24px] sm:text-base sm:leading-[26px] text-text-body"
-          />
+      {q.explanation ? (
+        <div className="mt-3 pt-3 border-t border-bg-border">
+          <div className="text-xs font-semibold text-text-muted mb-1">Why</div>
+          <MathText text={q.explanation} className="block text-base leading-[26px] text-text-body" />
         </div>
       ) : (
-        <p className="mt-4 text-sm text-text-muted">No explanation for this question.</p>
+        <p className="mt-3 text-sm text-text-muted">No explanation yet.</p>
       )}
-    </div>
+      {q.updated && (
+        <p className="mt-3 text-sm text-text-secondary">This question has been updated since. Your score was not changed.</p>
+      )}
+
+      <div className="flex gap-1 mt-3 -ml-2 -mb-1">
+        <button
+          type="button"
+          aria-pressed={saved}
+          onClick={() => save.mutate(!saved)}
+          disabled={save.isPending}
+          className="inline-flex items-center gap-1.5 px-2 min-h-[40px] rounded-lg text-sm font-medium text-text-secondary hover:bg-bg-tertiary transition"
+        >
+          <Bookmark size={16} className={saved ? "fill-current text-brand-primary" : ""} />
+          {saved ? "Saved" : "Save"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setReporting(true)}
+          disabled={reported}
+          className="inline-flex items-center gap-1.5 px-2 min-h-[40px] rounded-lg text-sm font-medium text-text-secondary hover:bg-bg-tertiary transition disabled:hover:bg-transparent"
+        >
+          <Flag size={16} />
+          {reported ? "Reported" : "Report"}
+        </button>
+      </div>
+      {save.isError && (
+        <p role="alert" className="text-sm text-brand-danger">
+          {save.error.message}
+        </p>
+      )}
+      {reporting && (
+        <ReportSheet questionId={q.id} onClose={() => setReporting(false)} onReported={() => setReported(true)} />
+      )}
+    </article>
   );
 }

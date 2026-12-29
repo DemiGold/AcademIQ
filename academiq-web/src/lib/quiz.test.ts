@@ -35,7 +35,7 @@ describe("student ID at registration", () => {
       student_id,
       faculty: "Science",
       department: "Physics",
-      academic_year: "Year 1",
+      level: "100",
     }).success;
 
   it.each(["202612345678AB", "202712345678AB", "202712345678ab", "240801001"])(

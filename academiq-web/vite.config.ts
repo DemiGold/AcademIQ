@@ -11,7 +11,7 @@ export default defineConfig({
       manifest: {
         name: 'AcademIQ',
         short_name: 'AcademIQ',
-        description: 'Practice past-question-style exams for UNILAG in a real CBT environment.',
+        description: 'Study, practise and track your GPA at UNILAG.',
         theme_color: '#1A5276', // Your brand primary color
         background_color: '#0A1628', // Your brand dark background
         display: 'standalone',

@@ -6,9 +6,8 @@ import { useOutboxStore } from "../../stores/outboxStore";
 import { useAuthStore } from "../../stores/authStore";
 import { sendQuiz } from "../../services/quizSync";
 import type { PendingQuiz } from "../../lib/quizStorage";
-import type { QuizResult } from "./quizResult";
 import { classNames } from "../../lib/utils";
-import type { Question } from "../../lib/types";
+import type { QuizQuestion } from "../../lib/types";
 import Button from "../../components/ui/Button";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import QuizTopBar from "./components/QuizTopBar";
@@ -24,10 +23,12 @@ export default function QuizPage() {
   const questions = useQuizStore((s) => s.questions);
   const currentIndex = useQuizStore((s) => s.currentIndex);
   const answers = useQuizStore((s) => s.answers);
+  const flagged = useQuizStore((s) => s.flagged);
   const timeLeft = useQuizStore((s) => s.timeLeft);
 
   const selectAnswer = useQuizStore((s) => s.selectAnswer);
   const setIndex = useQuizStore((s) => s.setIndex);
+  const toggleFlag = useQuizStore((s) => s.toggleFlag);
   const tick = useQuizStore((s) => s.tick);
   const reset = useQuizStore((s) => s.reset);
 
@@ -69,10 +70,12 @@ export default function QuizPage() {
       courseId,
       courseCode,
       title: quiz.topicName ?? quiz.courseName ?? courseCode,
-      answers: questions.map((q) => ({
-        question_id: q.id,
-        selected_index: answers[q.id] ?? null,
-      })),
+      // A quiz started before version 2 is sent the way version 1 did.
+      answers: quiz.mode
+        ? answers
+        : questions.map((q) => ({ question_id: q.id, selected_index: answers[q.id] ?? null })),
+      secondsTaken: Math.max(0, (quiz.durationSeconds ?? 0) - quiz.timeLeft),
+      flagged: quiz.flagged,
       savedAt: Date.now(),
     };
 
@@ -95,19 +98,14 @@ export default function QuizPage() {
       return;
     }
 
-    const state: QuizResult = {
-      quizId: sessionId,
-      courseId,
-      courseCode,
-      courseName: quiz.courseName ?? courseCode,
-      topicId: quiz.topicId ?? null,
-      topicName: quiz.topicName ?? null,
-      questions,
-      answers,
-      durationSeconds: quiz.durationSeconds ?? 0,
-      timeTaken: Math.max(0, (quiz.durationSeconds ?? 0) - quiz.timeLeft),
-    };
-    navigate(`/quiz/${courseCode}/result`, { replace: true, state });
+    if (result.status === "sent") {
+      navigate(`/attempts/${result.attemptId}`, {
+        replace: true,
+        state: { quizId: sessionId, flagged: quiz.flagged },
+      });
+    } else {
+      navigate(`/quiz/waiting/${sessionId}`, { replace: true });
+    }
   }, [sessionId, courseId, courseCode, questions, answers, navigate]);
 
   useEffect(() => {
@@ -186,6 +184,8 @@ export default function QuizPage() {
           total={questions.length}
           selectedIndex={answers[currentQuestion.id]}
           onSelect={(i) => selectAnswer(currentQuestion.id, i)}
+          flagged={flagged.includes(currentQuestion.id)}
+          onFlag={() => toggleFlag(currentQuestion.id)}
         />
 
         {error && (
@@ -245,7 +245,7 @@ export default function QuizPage() {
           unansweredCount === 1 ? "question" : "questions"
         }. They will be marked as wrong. You can still come back and answer them before submitting.`}
         confirmLabel="Submit anyway"
-        cancelLabel="Keep practicing"
+        cancelLabel="Keep going"
         tone="danger"
         loading={submitting}
         onConfirm={handleConfirmSubmit}
@@ -257,7 +257,7 @@ export default function QuizPage() {
         title="Exit without submitting?"
         message="Your answers for this session will be discarded. This can't be undone."
         confirmLabel="Exit anyway"
-        cancelLabel="Keep practicing"
+        cancelLabel="Keep going"
         tone="danger"
         onConfirm={confirmExit}
         onCancel={() => setExitConfirm(false)}
@@ -273,7 +273,7 @@ function QuickNav({
   onJump,
   onOpenGrid,
 }: {
-  questions: Question[];
+  questions: QuizQuestion[];
   currentIndex: number;
   answers: Record<string, number>;
   onJump: (index: number) => void;
@@ -357,7 +357,7 @@ function QuestionGridSheet({
   onSubmit,
 }: {
   open: boolean;
-  questions: Question[];
+  questions: QuizQuestion[];
   currentIndex: number;
   answers: Record<string, number>;
   onJump: (index: number) => void;

@@ -62,10 +62,7 @@ export default function PremiumBanner({ compact = false }: { compact?: boolean }
         text: "Premium unlocked! Refreshing your content...",
       });
       setCode("");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["questions"] }),
-        queryClient.invalidateQueries({ queryKey: ["student-courses"] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
       await refreshProfile();
     } catch (err) {
       setFeedback({ type: "error", text: (err as Error).message });

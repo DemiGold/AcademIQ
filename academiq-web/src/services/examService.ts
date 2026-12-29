@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import type { ExamAnswer } from "../lib/types";
+import type { PendingQuiz } from "../lib/quizStorage";
 
 /** The server looked at the quiz and refused it. Sending it again won't help. */
 export class QuizRejectedError extends Error {}
@@ -13,11 +13,8 @@ export function isRejection(error: { code?: string; message: string }): boolean 
   return code.startsWith("22") || code === "23503" || code === "23514";
 }
 
-export async function submitExamAttempt(
-  clientUuid: string,
-  courseId: string,
-  answers: ExamAnswer[]
-): Promise<string> {
+/** Hands in a quiz and returns the ID of the marked attempt. Safe to repeat. */
+export async function submitQuiz(quiz: PendingQuiz): Promise<string> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -29,17 +26,20 @@ export async function submitExamAttempt(
     }, SEND_TIMEOUT_MS);
   });
 
+  const request = Array.isArray(quiz.answers)
+    ? supabase.rpc("submit_attempt", {
+        p_client_uuid: quiz.id,
+        p_course_id: quiz.courseId,
+        p_answers: quiz.answers,
+      })
+    : supabase.rpc("submit_quiz", {
+        p_quiz_id: quiz.id,
+        p_answers: quiz.answers,
+        p_seconds: quiz.secondsTaken ?? null,
+      });
+
   try {
-    const { data, error } = await Promise.race([
-      supabase
-        .rpc("submit_attempt", {
-          p_client_uuid: clientUuid,
-          p_course_id: courseId,
-          p_answers: answers,
-        })
-        .abortSignal(controller.signal),
-      timeout,
-    ]);
+    const { data, error } = await Promise.race([request.abortSignal(controller.signal), timeout]);
     if (error) {
       throw isRejection(error) ? new QuizRejectedError(error.message) : new Error(error.message);
     }

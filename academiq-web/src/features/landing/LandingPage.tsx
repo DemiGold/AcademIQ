@@ -40,9 +40,8 @@ export default function LandingPage() {
           </h1>
 
           <p className="text-base sm:text-lg text-text-secondary mt-5 leading-relaxed">
-            Practice real past questions in a real CBT environment. Track your
-            progress, learn from detailed explanations, and walk into the exam
-            hall prepared.
+            Your courses, study notes, timed practice and GPA in one place, for 100
+            and 200 Level students.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-8">
@@ -60,7 +59,7 @@ export default function LandingPage() {
                 className="sm:min-w-[200px]"
               >
                 <Calculator size={16} />
-                Try CGPA Calculator
+                Try the GPA calculator
               </Button>
             </Link>
           </div>
@@ -87,19 +86,19 @@ export default function LandingPage() {
             <FeatureCard
               icon={FileText}
               title="Real past questions"
-              description="Curated UNILAG past questions, organized by course and topic. No filler, no fluff."
+              description="Past-question practice, organised by course and chapter."
               tone="brand"
             />
             <FeatureCard
               icon={Trophy}
               title="Real CBT experience"
-              description="Timed sessions, question navigation, and immediate scoring — same feel as the exam hall."
+              description="Timed quizzes that survive a lost connection, with your score straight after."
               tone="success"
             />
             <FeatureCard
               icon={Zap}
               title="Detailed explanations"
-              description="Every question comes with a clear explanation, so you learn while you practice."
+              description="See why each answer is right, then practise the ones you missed."
               tone="warning"
             />
             <FeatureCard
@@ -122,9 +121,9 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-4">
-            <Step number={1} title="Sign up free" description="Create an account in under a minute. Get 10 free questions per course." />
-            <Step number={2} title="Practice" description="Pick a course, choose a topic, and start a timed CBT session." />
-            <Step number={3} title="Unlock everything" description="Get a token to unlock all questions in every course for 30 days." />
+            <Step number={1} title="Sign up free" description="Create an account and try the free questions in each course." />
+            <Step number={2} title="Practice" description="Pick a course and chapter, and start a timed quiz." />
+            <Step number={3} title="Unlock everything" description="A token opens every question and all study notes for 30 days." />
           </div>
         </div>
       </section>
@@ -137,11 +136,11 @@ export default function LandingPage() {
               <Calculator size={24} />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-text-primary mb-2">
-              Free CGPA Calculator
+              Free GPA calculator
             </h2>
             <p className="text-sm sm:text-base text-text-secondary max-w-md mx-auto mb-6">
-              No signup needed. Enter your courses, units, and grades to see your
-              CGPA and class of degree instantly.
+              No sign-up needed. With an account, save each semester and follow your
+              CGPA.
             </p>
             <Link to="/calculator">
               <Button size="lg">
@@ -164,7 +163,7 @@ export default function LandingPage() {
               Ready to ace your exams?
             </h2>
             <p className="text-sm sm:text-base text-text-secondary mb-6 max-w-md mx-auto">
-              Join hundreds of UNILAG students practicing smarter.
+              Start with the free questions in your courses.
             </p>
             <Link to="/register">
               <Button size="lg" className="sm:min-w-[220px]">
