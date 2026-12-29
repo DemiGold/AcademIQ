@@ -8,7 +8,7 @@
 |---|---|
 | `20261227000000_baseline.sql` | Describes production as it already was. **Never run it there** |
 | `20261227220000_course_stats_match_visible_courses.sql` | 27 December 2026 |
-| `2026122809…` (AcademIQ 2.0, parts 1 to 6) | See below |
+| `20261229…` (AcademIQ 2.0, parts 1 to 6) | 29 December 2026, through Supabase migrations |
 
 ## AcademIQ 2.0
 
