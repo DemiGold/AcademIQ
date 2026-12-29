@@ -1,6 +1,6 @@
 # 🎓 AcademIQ
 
-### CBT-style exam practice for UNILAG students
+### The academic companion for UNILAG students
 
 **A student portal and a super-admin panel on one Supabase backend.**
 
@@ -97,30 +97,17 @@ Supabase Postgres, with Row Level Security enabled on every table. Business logi
 
 ### Key functions
 
-| Function | Purpose |
-|---|---|
-| `handle_new_user()` | Trigger: creates a profile from the signup metadata |
-| `student_course_stats()` | Per-course question counts for the signed-in student |
-| `get_questions_for_course()` | Published questions; free users only receive the ones flagged free |
-| `submit_attempt()` | Idempotent attempt sync: re-scores on the server and stores the attempt and answers |
-| `redeem_token()` | Atomic one-time redemption, extends premium by 30 days, rate-limited |
-| `update_student_id()` | One-time JAMB to Matric upgrade. Validates format, refuses if already a Matric number |
-| `generate_tokens()` | Unambiguous `ACAD-XXXX-XXXX` codes (run from the SQL editor, not callable by clients) |
-| `admin_stats()`, `admin_list_users()`, `admin_list_tokens()`, `admin_generate_tokens()`, `admin_set_premium()`, `admin_list_attempts()` | Admin-only operations, each guarded by `is_admin()` |
+Students: `list_my_courses`, `list_course_topics`, `get_topic_notes` (premium), `start_quiz` and `submit_quiz` (questions are picked and marked by the server, and sent without answers), `list_my_attempts`, `get_my_attempt`, `my_practice_summary`, `save_semester`, `report_question`, `request_course`, `my_submissions`, `redeem_token`.
+
+Admins: every `admin_*` function checks `is_admin()`, which also requires the second factor of any admin who has set one up.
 
 ### Main tables
 
-| Table | Notes |
-|---|---|
-| `profiles` | Extends `auth.users`; role, faculty, department, year, premium expiry. Clients can only update safe columns, never `role` or `premium_expires_at` |
-| `courses`, `topics` | Course code and name, active flag, faculty targeting. Topics include a `summary` column for Study Mode. |
-| `questions` | Options, correct index, explanation, `is_free`, `status` (draft/published). Students read them only through the RPC |
-| `tokens`, `token_attempts` | Premium codes with price and redemption tracking; failed attempts for rate limiting. No client access |
-| `exam_attempts`, `exam_answers` | Attempt history with per-question detail |
+Content: `courses`, `course_offerings` (level and semester), `topics`, `questions`, `academic_levels`, `academic_terms`.
+Students: `profiles`, `quiz_sessions`, `exam_attempts`, `exam_answers`, `saved_questions`, `topic_progress`, `student_semesters`, `student_course_results`.
+Operations: `tokens`, `question_reports`, `course_request_groups`, `course_requests`, `review_events`, `admin_activity`.
 
-> **Database setup:** the SQL lives in `supabase/`. Run the schema files in order.
-
----
+GPA records can be read only by their owner. Admins have no access. See [supabase/README.md](supabase/README.md) for migrations and tests.
 
 ## 🚀 Local Development
 
@@ -180,43 +167,25 @@ Components use semantic tokens (`text-primary`, `bg-border`, and so on), so pale
 
 ## ⚠️ Known Limitations
 
-- Quiz progress is saved to `sessionStorage`, so refreshing the same tab resumes the attempt. Opening in a new tab starts fresh.
-- Questions are delivered to the device with their correct answers. This is deliberate (instant review and offline scoring) and appropriate for practice, not proctored exams.
-
----
+- **Unconfirmed UNILAG rules.** Repeated courses, rounding and class bands are kept together in `academiq-web/src/lib/gpa.ts`. Every attempt at a repeated course counts for now, and the app says so.
+- A quiz needs a connection to start. It can be finished offline and is marked once sent.
+- Three older functions still serve installed copies of version 1, and one of them sends answer keys. Remove them in mid January 2027 (see `supabase/README.md`).
+- Updates to reports and requests appear inside the app only. There is no email or push.
 
 ## 🧪 Release Checklist
 
-- [ ] Sign up a new student and confirm faculty shows on the profile
-- [ ] Redeem a token and confirm all questions unlock without a manual reload
-- [ ] Complete a quiz and confirm the score matches the admin attempts view
-- [ ] Enter Study Mode, read notes, and take a chapter-specific quiz
-- [ ] **Admin: Write a chapter summary with LaTeX math and confirm it previews correctly.**
-- [ ] **Student: Open Study Mode and confirm math renders correctly in both light and dark modes.**
-- [ ] Refresh any authenticated page: no 404 and no logout
-- [ ] As a student, open `/overview` on the admin site and confirm it is refused
-- [ ] Admin: bulk-upload 50 CSV rows and confirm the question count updates
-- [ ] Admin: generate 10 tokens and confirm they appear in the token list
-
----
+1. `supabase/tests/run.sh` passes (needs Docker).
+2. In `academiq-web`: `npm test`, `npm run lint`, `npm run build`. In `academiq-admin`: `npm run lint`, `npm run build`.
+3. Apply new migrations before the apps that need them. Remove old columns and functions only after both apps stop using them.
+4. Push a branch, check the Vercel previews, then move `main` forward. Both apps deploy from it.
 
 ## 🛣️ Roadmap
 
-- [x] Admin panel
-- [x] Student web portal
-- [x] Premium token system
-- [x] Public CGPA calculator
-- [x] Faculty-based course targeting
-- [x] Bulk CSV question upload
-- [x] Dark mode & PWA support
-- [x] Persist quiz progress across refreshes
-- [x] Study Mode (Chapter summaries + targeted quizzes)
-- [x] **KaTeX math & Markdown rendering for Study Mode notes**
-- [ ] Offline quiz mode (Service Workers)
-- [ ] Push notifications for new courses
-- [ ] Leaderboards
-
----
+- Remove the version 1 functions
+- Automated checks on every pull request, and branch protection for `main`
+- Error monitoring with personal details removed
+- Confirm UNILAG's rules on repeated and excluded courses
+- 200 Level and Second Semester content
 
 ## 👤 Author
 
