@@ -171,9 +171,9 @@ export default function QuestionFormModal({
                 className="w-full px-3 py-2.5 rounded-lg border border-bg-border focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/10 text-sm transition"
               >
                 <option value="">No topic</option>
-                {topics.map((t) => (
+                {topics.map((t, i) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {i + 1}. {t.name}
                   </option>
                 ))}
               </select>

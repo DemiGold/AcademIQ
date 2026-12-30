@@ -125,9 +125,9 @@ export default function Questions() {
         </select>
         <select className={input} aria-label="Chapter" value={filters.topicId} onChange={(e) => filter({ topicId: e.target.value })}>
           <option value="">All chapters</option>
-          {topics.data?.map((t) => (
+          {topics.data?.map((t, i) => (
             <option key={t.id} value={t.id}>
-              {t.name}
+              {i + 1}. {t.name}
             </option>
           ))}
         </select>

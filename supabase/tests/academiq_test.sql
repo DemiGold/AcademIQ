@@ -17,6 +17,11 @@ begin
   raise exception 'FAILED: % (it was allowed)', label;
 end $$;
 
+create function test.before() returns quiz_sessions language sql stable security definer set search_path = public as $$ select * from quiz_sessions where id = md5('before')::uuid $$;
+-- The position at which a quiz showed an option.
+create function test.pick(quiz jsonb, question text, option text) returns int language sql stable as $$
+  select (o.n - 1)::int from jsonb_array_elements(quiz->'questions') q, jsonb_array_elements_text(q->'options') with ordinality o(v, n) where q->>'id' = question and o.v = option $$;
+
 -- People, courses and questions -----------------------------------------------
 insert into auth.users (id, email, raw_user_meta_data) select md5(n)::uuid, n || '@example.invalid', m || jsonb_build_object('student_id', '24000000' || i)
 from (values (1, 'ada', '{"faculty":"Science","level":100}'::jsonb), (2, 'bola', '{"faculty":"Science","academic_year":"Year 1"}'), (3, 'prem', '{"faculty":"Science","level":100}'),
@@ -62,23 +67,34 @@ select test.ok('read chapters are counted', (select (c->>'topics_read')::int = 1
 select test.fails('premium does not open another level''s notes', 'select get_topic_notes(md5(''phy'')::uuid)', 'not found');
 
 -- Quizzes ---------------------------------------------------------------------
+reset role;
+create temp table orders as select option_order('["a","b","c","d"]', null) o, option_order('["All of the above","b","c","d"]', 'x') above, option_order('["a","b","c","A, B & C"]', null) letters,
+  option_order('["a","b","c","d"]', 'Option A is right') named from generate_series(1, 400) g where g > 0;
+select test.ok('every shuffle keeps all four options', (select bool_and(o ~ '^[0-3]{4}$' and o ~ '0' and o ~ '1' and o ~ '2' and o ~ '3') from orders));
+select test.ok('an option can land in any place', (select count(*) = 4 and min(n) > 50 from (select count(*) n from orders group by strpos(o, '1')) x));
+select test.ok('"All of the above" stays last, and lettered options stay put', (select bool_and(above ~ '0$' and letters = '0123' and named = '0123') and count(distinct above) > 1 from orders));
+set role authenticated;
 select test.login('ada');
 create temp table quiz as select start_quiz(md5('mth')::uuid, null, 0) j; grant all on quiz to public;
 select test.ok('a free student gets only free questions', (select jsonb_array_length(j->'questions') = 6 from quiz));
 select test.ok('answers are not sent with the quiz', (select j::text !~ 'correct_index|because' from quiz));
 select test.fails('cannot start a quiz in a course not open to me', 'select start_quiz(md5(''phy'')::uuid)', 'not found');
 select test.fails('no mock exam until an admin sets one', 'select start_quiz(md5(''mth'')::uuid, null, 10, ''mock'')', 'no mock');
-insert into test.ids select 'a1', submit_quiz((j->>'quiz_id')::uuid, jsonb_build_object(md5('q1')::uuid, 1, md5('q2')::uuid, 0), 95) from quiz;
+insert into test.ids select 'a1', submit_quiz((j->>'quiz_id')::uuid, jsonb_build_object(md5('q1')::uuid, test.pick(j, md5('q1')::uuid::text, 'b'), md5('q2')::uuid, test.pick(j, md5('q2')::uuid::text, 'a')), 95) from quiz;
 select test.ok('unanswered questions count against the score', (select (total_questions, correct_count, score_percent, seconds_taken) = (6, 1, 17, 60 + 35) from exam_attempts where id = test.id('a1')));
 select test.ok('sending again returns the first result', (select submit_quiz((j->>'quiz_id')::uuid, jsonb_build_object(md5('q2')::uuid, 1)) = test.id('a1') from quiz) and (select count(*) = 1 from exam_attempts));
 select test.fails('an answer outside A to D is refused', format('select submit_quiz(%L, ''{"%s":7}'')', start_quiz(md5('mth')::uuid)->>'quiz_id', md5('q1')::uuid));
 select test.ok('review shows answers and explanations', (select v->>'correct_count' = '1' and jsonb_array_length(v->'questions') = 6 and v->'questions'->0->>'explanation' = 'because' from get_my_attempt(test.id('a1')) v));
+select test.ok('review shows the options in the order the quiz showed them', (select bool_and(r->'options' = q->'options' and r->'options'->>(r->>'correct_index')::int = 'b')
+  from quiz, jsonb_array_elements(j->'questions') q join jsonb_array_elements(get_my_attempt(test.id('a1'))->'questions') r on r->>'id' = q->>'id'));
+select test.ok('review shows what was picked', (select r->'options'->>(r->>'selected_index')::int = 'a' and not (r->>'is_correct')::boolean from jsonb_array_elements(get_my_attempt(test.id('a1'))->'questions') r where r->>'id' = md5('q2')::uuid::text)
+  and (select r->'selected_index' = 'null' from jsonb_array_elements(get_my_attempt(test.id('a1'))->'questions') r where r->>'id' = md5('q3')::uuid::text));
 insert into test.ids select 'old1', submit_attempt(gen_random_uuid(), md5('mth')::uuid, jsonb_build_array(jsonb_build_object('question_id', md5('q1')::uuid, 'selected_index', 1), jsonb_build_object('question_id', md5('q9')::uuid, 'selected_index', 1)));
 select test.ok('old app: locked questions are ignored', (select count(*) = 1 from exam_answers where attempt_id = test.id('old1')));
 select test.ok('mistakes are the questions last answered wrongly', (select jsonb_array_length(list_revision_questions('mistakes', md5('mth')::uuid)) = 5));
 create temp table rev as select start_quiz(md5('mth')::uuid, null, 50, 'revision', null, 'mistakes') j;
 select test.ok('a revision quiz contains only mistakes', (select jsonb_array_length(j->'questions') = 5 from rev));
-select submit_quiz((j->>'quiz_id')::uuid, (select jsonb_object_agg(q->>'id', 1) from jsonb_array_elements(j->'questions') q)) is not null from rev;
+select submit_quiz((j->>'quiz_id')::uuid, (select jsonb_object_agg(q->>'id', test.pick(j, q->>'id', 'b')) from jsonb_array_elements(j->'questions') q)) is not null from rev;
 select test.ok('a mistake leaves the list once answered correctly', list_revision_questions('mistakes', md5('mth')::uuid) = '[]');
 select test.ok('revision does not change the average', (select (c->>'average')::int = 17 and (c->>'attempts')::int = 2 from jsonb_array_elements(my_practice_summary()->'courses') c));
 select set_question_saved(md5('q1')::uuid, true);
@@ -131,6 +147,21 @@ select test.login('ada');
 select test.ok('the student sees the status but not the note', (select v->'reports'->0->>'status' = 'resolved' and (v->'reports'->0->>'unread')::boolean and v::text !~ 'internal' from my_submissions() v));
 select mark_submissions_seen(); select test.ok('seen updates stop being new', not (my_submissions()->'reports'->0->>'unread')::boolean);
 select test.ok('past scores do not change when a key is corrected', (select score_percent = 17 from exam_attempts where id = test.id('a1')) and (select bool_or((q->>'updated')::boolean) from jsonb_array_elements(get_my_attempt(test.id('a1'))->'questions') q));
+
+-- Quizzes started before options were shuffled -------------------------------
+reset role;
+insert into quiz_sessions (id, user_id, course_id, mode, question_ids, duration_seconds) values (md5('before')::uuid, md5('two')::uuid, md5('gst')::uuid, 'practice', (select array_agg(id) from questions where course_id = md5('gst')::uuid), 600);
+set role authenticated; select test.login('two');
+insert into test.ids select 'before1', submit_quiz(md5('before')::uuid, (select jsonb_object_agg(q, 0) from (select unnest(question_ids) q from test.before()) x), 5);
+select test.ok('a quiz started before the change is marked as it was shown', (select v->>'score_percent' = '100' and v->'questions'->0->'options' = '["a","b","c","d"]' and v->'questions'->0->>'selected_index' = '0' from get_my_attempt(test.id('before1')) v));
+
+-- Chapter names ---------------------------------------------------------------
+select test.login('boss');
+insert into topics (course_id, name) values (md5('gst')::uuid, '01. Listening'), (md5('gst')::uuid, '2) Speaking'), (md5('gst')::uuid, '3.5 GHz chips'), (md5('gst')::uuid, '2D shapes');
+select test.ok('a typed chapter number is dropped, other numbers stay', (select array_agg(name order by position) = '{Listening,Speaking,3.5 GHz chips,2D shapes}' from topics where course_id = md5('gst')::uuid));
+update topics set name = '07.Listening well' where course_id = md5('gst')::uuid and name = 'Listening';
+select test.ok('renaming drops it too and keeps the place', (select position = 1 from topics where course_id = md5('gst')::uuid and name = 'Listening well'));
+delete from topics where course_id = md5('gst')::uuid; select test.login('ada');
 
 -- Course requests -------------------------------------------------------------
 select test.ok('asking for a course already open says so', request_course('Maths', 100, 1, 'Physics', 'mth 101')->>'result' = 'available');

@@ -65,6 +65,7 @@ export default function CourseChapters() {
           <Plus size={16} /> Add
         </button>
       </form>
+      <p className="text-sm text-text-secondary">Chapters are numbered by their place in this list. Use the arrows to move them.</p>
       <FormError error={add.error ?? rename.error ?? remove.error ?? order.error} />
 
       <div className={card}>
@@ -87,7 +88,9 @@ export default function CourseChapters() {
                   </button>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-text-primary">{t.name}</div>
+                  <div className="text-sm font-semibold text-text-primary">
+                    <span className="text-text-muted tabular-nums">{i + 1}.</span> {t.name}
+                  </div>
                   <div className="text-xs text-text-secondary mt-0.5 flex items-center gap-2">
                     {t.questions} questions {!t.summary?.trim() && <Pill tone="wait">No notes</Pill>}
                   </div>
