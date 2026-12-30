@@ -172,9 +172,12 @@ function Practice({ course, topics }: { course: Course; topics: Topic[] }) {
             </label>
           )}
         </div>
-        <Button type="submit" size="lg" fullWidth loading={starting} disabled={starting || size === 0 || (ownTime && minutes < 1)}>
-          {size === 0 ? "No questions yet" : `Start ${plural(size, "question")}, ${ownTime ? minutes : size} min`}
-        </Button>
+        {/* On phones Start stays in reach, just above the menu. */}
+        <div className="sticky z-10 bottom-[calc(72px_+_env(safe-area-inset-bottom,0px))] md:static bg-bg-secondary rounded-lg">
+          <Button type="submit" size="lg" fullWidth loading={starting} disabled={starting || size === 0 || (ownTime && minutes < 1)}>
+            {size === 0 ? "No questions yet" : `Start ${plural(size, "question")}, ${ownTime ? minutes : size} min`}
+          </Button>
+        </div>
         {quizError}
         {locked > 0 && (
           <p className="text-sm text-text-secondary">

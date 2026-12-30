@@ -20,7 +20,7 @@ export default function RevisePage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Revise" subtitle="Practice scores. Separate from your GPA." />
+      <PageHeader back={{ to: "/dashboard", label: "Home" }} title="Revise" subtitle="Practice scores. Separate from your GPA." />
       <Segmented
         label="Section"
         value={tab}
