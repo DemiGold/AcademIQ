@@ -1,4 +1,4 @@
-import { Row } from "../../components/ui/Page";
+import { ProgressBar, Row } from "../../components/ui/Page";
 import { plural } from "../../lib/utils";
 import type { Course } from "../../lib/types";
 
@@ -16,7 +16,16 @@ export default function CourseRow({ course: c }: { course: Course }) {
           {c.code} <span className="font-normal text-text-secondary">{c.name}</span>
         </>
       }
-      detail={facts.join(" · ")}
+      detail={
+        <>
+          {facts.join(" · ")}
+          {c.topics_read > 0 && (
+            <span className="block mt-2">
+              <ProgressBar value={c.topics_read} total={c.topics} label={`${c.code} chapters read`} />
+            </span>
+          )}
+        </>
+      }
       end={
         c.topics_read > 0 && (
           <span className="text-xs text-text-muted tabular-nums shrink-0">
