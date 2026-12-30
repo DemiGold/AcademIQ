@@ -42,6 +42,9 @@ const REQUIRED_COLUMNS = [
 
 const MAX_ROWS = 2000;
 
+/** Older files name chapters with a number in front ("01. Set Theory"). */
+const topicKey = (name: string) => name.trim().replace(/^\d{1,3}[.)]\s*(?=\D)/, "").trim().toLowerCase();
+
 const SAMPLE_CSV = `question_text,optA,optB,optC,optD,correct_index,explanation,academic_session,semester,institution,is_free,status,topic_name
 "What is the capital of Nigeria?","Lagos","Abuja","Kano","Ibadan",1,"Abuja became the capital in 1991.","2022/2023","2nd","UNILAG",true,"published","Integration"
 "What is 5 × 6?","11","25","30","36",2,"5 × 6 = 30.","2022/2023","2nd","UNILAG",false,"published","Integration"
@@ -148,7 +151,7 @@ export default function BulkUploadModal({
 
       const topicName = get("topic_name");
       const matchedTopic = topicName
-        ? topics.find((t) => t.name.toLowerCase() === topicName.toLowerCase())
+        ? topics.find((t) => topicKey(t.name) === topicKey(topicName))
         : null;
       if (topicName && !matchedTopic) {
         rowErrors.push(`topic "${topicName}" not found`);
